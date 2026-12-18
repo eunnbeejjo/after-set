@@ -1,6 +1,35 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useStore } from '../store'
 import { PixelAvatar } from './PixelAvatar'
+import { useBusy } from './useBusy'
+
+/**
+ * 입력 중에는 로컬 상태만 바꾸고, 포커스를 벗어나거나 Enter 를 누를 때 서버에 저장한다.
+ * 다른 기기에서 값이 바뀌면 (입력 중이 아닐 때) 따라간다.
+ */
+export function CommitInput({
+  value,
+  onCommit,
+  ...rest
+}: { value: string; onCommit: (v: string) => void } & Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange'
+>) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const commit = () => {
+    if (draft !== null && draft !== value) onCommit(draft)
+    setDraft(null)
+  }
+  return (
+    <input
+      {...rest}
+      value={draft ?? value}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  )
+}
 
 export function Card({ title, children, right }: { title?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
@@ -89,6 +118,7 @@ export function AdminGate({ children, label = '운영자 메뉴' }: { children: 
   const adminLogin = useStore((s) => s.adminLogin)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [busy, run] = useBusy()
   if (isAdmin) return <>{children}</>
   if (!open)
     return (
@@ -98,13 +128,8 @@ export function AdminGate({ children, label = '운영자 메뉴' }: { children: 
     )
   return (
     <div className="flex flex-col items-center gap-2">
-      <p>운영자 PIN</p>
-      <PinPad
-        error={err}
-        onSubmit={(pin) => {
-          if (!adminLogin(pin)) setErr('PIN이 맞지 않아요')
-        }}
-      />
+      <p>운영자 PIN {busy && <span className="text-bark">확인 중…</span>}</p>
+      <PinPad error={err} onSubmit={(pin) => run(async () => setErr(await adminLogin(pin)))} />
       <button className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
         닫기
       </button>

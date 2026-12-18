@@ -1,20 +1,21 @@
 import { useState } from 'react'
-import { useStore } from '../store'
+import { useEvent, useStore } from '../store'
 import { AdminGate, Badge, Card, Empty, PlayerChip } from '../components/ui'
+import { useBusy } from '../components/useBusy'
 import { checkSchedule } from '../lib/schedule'
 import type { Match } from '../types'
 
 export function Matches() {
+  const event = useEvent()
   const matches = useStore((s) => s.matches)
   const participants = useStore((s) => s.participants)
-  const locked = useStore((s) => s.scheduleLocked)
   const isAdmin = useStore((s) => s.session.isAdmin)
-  const rounds = useStore((s) => s.settings.rounds)
   const autoSchedule = useStore((s) => s.autoSchedule)
-  const setLocked = useStore((s) => s.setLocked)
-  const updateSettings = useStore((s) => s.updateSettings)
-  const [msg, setMsg] = useState<string | null>(null)
+  const setFlag = useStore((s) => s.setFlag)
+  const updateEvent = useStore((s) => s.updateEvent)
+  const [busy, run] = useBusy()
 
+  const locked = event.scheduleLocked
   const check = checkSchedule(matches, participants)
   const scored = matches.filter((m) => m.scoreA !== null).length
   const byRound = new Map<number, Match[]>()
@@ -38,44 +39,49 @@ export function Matches() {
           <div className="admin-box">
             <label className="flex flex-wrap items-center gap-2">
               라운드 수
-              <input
-                type="number"
-                className="w-[70px]"
-                min={1}
-                max={10}
-                value={rounds}
-                disabled={locked}
-                onChange={(e) => updateSettings({ rounds: Math.max(1, Math.min(10, +e.target.value || 1)) })}
-              />
+              <select
+                value={event.rounds}
+                disabled={locked || busy}
+                onChange={(e) => run(() => updateEvent({ rounds: +e.target.value }))}
+              >
+                {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
               <span className="text-xs text-bark">(6인 기준 라운드당 혼복2+남복1)</span>
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 className="btn"
-                disabled={locked}
+                disabled={locked || busy}
                 onClick={() => {
                   if (scored && !confirm('입력된 점수가 모두 지워집니다. 다시 편성할까요?')) return
-                  setMsg(autoSchedule())
+                  void run(autoSchedule)
                 }}
               >
-                🎲 자동 편성
+                {busy ? '…' : '🎲 자동 편성'}
               </button>
               {matches.length > 0 && (
-                <button className="btn btn-red" onClick={() => setLocked(!locked)}>
+                <button
+                  className="btn btn-red"
+                  disabled={busy}
+                  onClick={() => run(() => setFlag('schedule_locked', !locked))}
+                >
                   {locked ? '🔓 확정 해제' : '🔒 대진 확정'}
                 </button>
               )}
             </div>
-            {msg && <p className="text-santa">{msg}</p>}
             {matches.length > 0 && (
               <div className="text-xs">
                 <p className={check.balanced ? 'text-pine' : 'text-santa'}>
                   출전 횟수: {participants.map((p) => `${p.name} ${check.playCount[p.id]}`).join(' · ')}
                 </p>
-                {check.duplicatePlayer && <p className="text-santa">⚠ 한 경기에 같은 선수가 중복되어 있어요</p>}
                 {check.repeatedPartners.length > 0 && (
                   <p className="text-bark">파트너 반복: {check.repeatedPartners.join(', ')}</p>
                 )}
+                {!locked && <p className="text-bark">선수를 바꿀 때 같은 경기에 있는 사람을 고르면 자리가 맞바뀌어요.</p>}
               </div>
             )}
           </div>
@@ -105,6 +111,7 @@ function MatchCard({ match: m, editable }: { match: Match; editable: boolean }) 
   const [editing, setEditing] = useState(false)
   const [a, setA] = useState(m.scoreA ?? 0)
   const [b, setB] = useState(m.scoreB ?? 0)
+  const [busy, run] = useBusy()
 
   const four = [...m.teamA, ...m.teamB]
   const resting = participants.filter((p) => !four.includes(p.id))
@@ -114,8 +121,18 @@ function MatchCard({ match: m, editable }: { match: Match; editable: boolean }) 
   const winA = done && m.scoreA! > m.scoreB!
   const winB = done && m.scoreB! > m.scoreA!
 
+  const save = (sa: number | null, sb: number | null) =>
+    run(async () => {
+      if (await setScore(m.id, sa, sb)) setEditing(false)
+    })
+
   const slotSelect = (slot: 'A0' | 'A1' | 'B0' | 'B1', value: string) => (
-    <select className="w-full" value={value} onChange={(e) => updateMatchPlayers(m.id, slot, e.target.value)}>
+    <select
+      className="w-full"
+      value={value}
+      disabled={busy}
+      onChange={(e) => run(() => updateMatchPlayers(m.id, slot, e.target.value))}
+    >
       {participants.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
@@ -193,27 +210,15 @@ function MatchCard({ match: m, editable }: { match: Match; editable: boolean }) 
           <span>:</span>
           <Stepper value={b} onChange={setB} />
           <div className="flex items-center gap-2">
-            <button
-              className="btn btn-red btn-sm"
-              onClick={() => {
-                setScore(m.id, a, b)
-                setEditing(false)
-              }}
-            >
-              저장
+            <button className="btn btn-red btn-sm" disabled={busy} onClick={() => save(a, b)}>
+              {busy ? '저장 중…' : '저장'}
             </button>
             {done && (
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  setScore(m.id, null, null)
-                  setEditing(false)
-                }}
-              >
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => save(null, null)}>
                 지우기
               </button>
             )}
-            <button className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
+            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setEditing(false)}>
               취소
             </button>
           </div>

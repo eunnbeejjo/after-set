@@ -1,44 +1,51 @@
 import { useState } from 'react'
-import { useStore } from '../store'
+import { useEvent, useStore } from '../store'
 import { AdminGate, Card, Empty } from '../components/ui'
+import { useBusy } from '../components/useBusy'
 import { PixelAvatar } from '../components/PixelAvatar'
 
 export function Mission() {
+  const event = useEvent()
   const userId = useStore((s) => s.session.userId)
   const isAdmin = useStore((s) => s.session.isAdmin)
   const participants = useStore((s) => s.participants)
   const missions = useStore((s) => s.missions)
-  const assignments = useStore((s) => s.missionAssignments)
-  const revealedAll = useStore((s) => s.missionsRevealed)
+  const myMissionId = useStore((s) => s.myMissionId)
+  const results = useStore((s) => s.missionResults)
   const assignMissions = useStore((s) => s.assignMissions)
-  const setRevealed = useStore((s) => s.setMissionsRevealed)
+  const setFlag = useStore((s) => s.setFlag)
   const setSuccess = useStore((s) => s.setMissionSuccess)
   const [peek, setPeek] = useState(false)
+  const [busy, run] = useBusy()
 
-  const mine = assignments.find((a) => a.participantId === userId)
-  const myMission = missions.find((m) => m.id === mine?.missionId)
-  const successCount = assignments.filter((a) => a.success).length
+  const revealedAll = event.missionsRevealed
+  const myMission = missions.find((m) => m.id === myMissionId)
+  const successCount = results.filter((a) => a.success).length
 
   return (
     <>
       <Card title="🤫 비밀 미션">
         <p className="text-xs text-bark">
-          테니스 시작 전에 각자 미션 하나를 몰래 받아요. 애프터 파티에서 미션과 성공 여부를 공개합니다. 운영자도 공개 전에는 남의 미션을 볼 수 없어요.
+          테니스 시작 전에 각자 미션 하나를 몰래 받아요. 애프터 파티에서 미션과 성공 여부를 공개합니다. 미션은 서버에 비공개로 저장되어 운영자도 공개 전에는 남의 미션을 볼 수 없어요.
         </p>
         <AdminGate label="미션 관리 (운영자)">
           <div className="admin-box flex-row! flex-wrap">
             <button
               className="btn"
-              disabled={revealedAll}
+              disabled={revealedAll || busy}
               onClick={() => {
-                if (assignments.length && !confirm('이미 배정된 미션을 다시 섞을까요?')) return
-                assignMissions()
+                if (event.missionsAssigned && !confirm('이미 배정된 미션을 다시 섞을까요?')) return
+                void run(assignMissions)
               }}
             >
-              🎲 {assignments.length ? '다시 배정' : '미션 배정'}
+              🎲 {event.missionsAssigned ? '다시 배정' : '미션 배정'}
             </button>
-            {assignments.length > 0 && (
-              <button className="btn btn-red" onClick={() => setRevealed(!revealedAll)}>
+            {event.missionsAssigned && (
+              <button
+                className="btn btn-red"
+                disabled={busy}
+                onClick={() => run(() => setFlag('missions_revealed', !revealedAll))}
+              >
                 {revealedAll ? '공개 취소' : '🎉 전체 공개'}
               </button>
             )}
@@ -49,7 +56,7 @@ export function Mission() {
       {!revealedAll && (
         <>
           {!userId && <Empty>홈에서 입장하면 내 미션을 볼 수 있어요</Empty>}
-          {userId && !mine && <Empty>아직 미션 배정 전이에요</Empty>}
+          {userId && !myMission && <Empty>아직 미션 배정 전이에요</Empty>}
           {userId && myMission && (
             <button
               className={`flex min-h-55 flex-col items-center justify-center gap-2.5 border-3 border-ink p-5 text-center text-cream shadow-px-xl ${
@@ -83,14 +90,15 @@ export function Mission() {
           title="미션 공개"
           right={
             <span className="text-xs text-bark">
-              성공 {successCount}/{assignments.length}
+              성공 {successCount}/{results.length}
             </span>
           }
         >
           <ul className="flex flex-col gap-2">
-            {assignments.map((a) => {
-              const p = participants.find((x) => x.id === a.participantId)!
-              const m = missions.find((x) => x.id === a.missionId)!
+            {results.map((a) => {
+              const p = participants.find((x) => x.id === a.participantId)
+              const m = missions.find((x) => x.id === a.missionId)
+              if (!p || !m) return null
               return (
                 <li key={a.participantId} className="list-row animate-pop">
                   <PixelAvatar gender={p.gender} look={p.look} size={36} />
@@ -102,13 +110,15 @@ export function Mission() {
                     <div className="flex items-center gap-2">
                       <button
                         className={`btn btn-sm ${a.success === true ? '' : 'btn-ghost'}`}
-                        onClick={() => setSuccess(a.participantId, a.success === true ? null : true)}
+                        disabled={busy}
+                        onClick={() => run(() => setSuccess(a.participantId, a.success === true ? null : true))}
                       >
                         성공
                       </button>
                       <button
                         className={`btn btn-sm ${a.success === false ? 'btn-red' : 'btn-ghost'}`}
-                        onClick={() => setSuccess(a.participantId, a.success === false ? null : false)}
+                        disabled={busy}
+                        onClick={() => run(() => setSuccess(a.participantId, a.success === false ? null : false))}
                       >
                         실패
                       </button>

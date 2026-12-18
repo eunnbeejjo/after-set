@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore } from '../store'
 import { PixelAvatar } from '../components/PixelAvatar'
 import { Badge, Card, PinPad, PlayerChip } from '../components/ui'
+import { useBusy } from '../components/useBusy'
 import type { Tab } from '../App'
 
 export function Home({ go }: { go: (t: Tab) => void }) {
@@ -14,6 +15,7 @@ function Entry() {
   const login = useStore((s) => s.login)
   const [picked, setPicked] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [busy, run] = useBusy()
   const p = participants.find((x) => x.id === picked)
 
   if (p) {
@@ -22,15 +24,13 @@ function Entry() {
         <div className="flex flex-col items-center gap-2.5 text-center">
           <PixelAvatar gender={p.gender} look={p.look} size={96} />
           <p className="text-bark">
-            {p.pinHash ? 'PIN 4자리를 입력하세요' : '처음이네요! 앞으로 쓸 PIN 4자리를 정해주세요'}
+            {busy
+              ? '확인 중…'
+              : p.hasPin
+                ? 'PIN 4자리를 입력하세요'
+                : '처음이네요! 앞으로 쓸 PIN 4자리를 정해주세요 (잊어버리면 운영자가 초기화할 수 있어요)'}
           </p>
-          <PinPad
-            error={err}
-            onSubmit={(pin) => {
-              const r = login(p.id, pin)
-              if (r === 'wrong') setErr('PIN이 맞지 않아요')
-            }}
-          />
+          <PinPad error={err} onSubmit={(pin) => run(async () => setErr(await login(p.id, pin)))} />
           <button
             className="btn btn-ghost btn-sm"
             onClick={() => {
@@ -89,9 +89,9 @@ function MenuButton({
 function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
   const me = useStore((s) => s.participants.find((p) => p.id === userId))!
   const matches = useStore((s) => s.matches)
-  const assignment = useStore((s) => s.missionAssignments.find((a) => a.participantId === userId))
-  const votingOpen = useStore((s) => s.votingOpen)
-  const myVotes = useStore((s) => s.votes.filter((v) => v.voterId === userId).length)
+  const assignment = useStore((s) => s.myMissionId)
+  const votingOpen = useStore((s) => s.event!.votingOpen)
+  const myVotes = useStore((s) => Object.keys(s.myVotes).length)
   const voteAwards = useStore((s) => s.awards.filter((a) => a.type === 'vote').length)
 
   const next = matches.find((m) => m.scoreA === null && [...m.teamA, ...m.teamB].includes(userId))

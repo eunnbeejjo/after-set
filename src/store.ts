@@ -1,261 +1,365 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import type {
   AwardDef,
+  AwardTally,
+  EventInfo,
+  GiftSlot,
   Match,
-  MissionAssignment,
   MissionDef,
+  MissionResult,
   Participant,
-  Settings,
-  Vote,
 } from './types'
-import {
-  DEFAULT_ADMIN_PIN_HASH,
-  DEFAULT_AWARDS,
-  DEFAULT_MISSIONS,
-  DEFAULT_PARTICIPANTS,
-} from './data/defaults'
-import { derangement, hashPin, shuffle } from './lib/random'
+import { DEFAULT_AWARDS, DEFAULT_MISSIONS } from './data/defaults'
+import { EVENT_SLUG, isConfigured, supabase } from './lib/supabase'
+import * as api from './lib/api'
+import { ApiError, type Flag } from './lib/api'
 import { generateSchedule } from './lib/schedule'
 
-export interface GiftAssignment {
-  receiverId: string
-  /** 받는 선물을 가져온 사람 */
-  giverId: string
-  revealed: boolean
-}
-
-interface Session {
-  userId: string | null
-  isAdmin: boolean
-}
+type Status = 'unconfigured' | 'loading' | 'ready' | 'not_found' | 'error'
 
 interface State {
-  settings: Settings
+  status: Status
+  loadError: string | null
+  /** 실시간 채널 연결 여부 */
+  connected: boolean
+  toast: string | null
+
+  event: EventInfo | null
   participants: Participant[]
   matches: Match[]
-  scheduleLocked: boolean
+  gifts: GiftSlot[]
 
-  gifts: GiftAssignment[]
-  /** 공개 순서 (receiverId 목록) */
-  giftOrder: string[]
+  myMissionId: string | null
+  missionResults: MissionResult[]
+  myVotes: Record<string, string>
+  voteProgress: number
+  awardTallies: AwardTally[]
 
   missions: MissionDef[]
-  missionAssignments: MissionAssignment[]
-  missionsRevealed: boolean
-
   awards: AwardDef[]
-  votes: Vote[]
-  votingOpen: boolean
-  awardsRevealed: boolean
 
-  session: Session
+  userToken: string | null
+  adminToken: string | null
+  session: { userId: string | null; isAdmin: boolean }
 }
 
 interface Actions {
-  // 세션
-  login: (userId: string, pin: string) => 'ok' | 'wrong' | 'set'
-  adminLogin: (pin: string) => boolean
-  logout: () => void
-  // 설정
-  updateSettings: (patch: Partial<Settings>) => void
-  setAdminPin: (pin: string) => void
-  updateParticipant: (id: string, patch: Partial<Participant>) => void
-  resetPin: (id: string) => void
-  // 대진
-  autoSchedule: () => string | null
-  updateMatchPlayers: (matchId: string, slot: 'A0' | 'A1' | 'B0' | 'B1', playerId: string) => void
-  setLocked: (locked: boolean) => void
-  setScore: (matchId: string, scoreA: number | null, scoreB: number | null) => void
-  // 선물
-  drawGifts: () => void
-  revealNextGift: () => void
-  revealGift: (receiverId: string) => void
-  resetGifts: () => void
-  // 미션
-  assignMissions: () => void
-  setMissionSuccess: (participantId: string, success: boolean | null) => void
-  setMissionsRevealed: (v: boolean) => void
-  // 시상
-  castVote: (awardId: string, targetId: string) => void
-  setVotingOpen: (v: boolean) => void
-  setAwardsRevealed: (v: boolean) => void
-  // 전체
-  importData: (json: string) => boolean
-  resetAll: () => void
+  init: () => Promise<void>
+  refreshAll: () => Promise<void>
+  refreshPrivate: () => Promise<void>
+  showToast: (msg: string | null) => void
+
+  login: (participantId: string, pin: string) => Promise<string | null>
+  adminLogin: (pin: string) => Promise<string | null>
+  logout: () => Promise<void>
+
+  setScore: (matchId: string, a: number | null, b: number | null) => Promise<boolean>
+  castVote: (awardId: string, targetId: string) => Promise<boolean>
+
+  updateEvent: (patch: { title?: string; event_date?: string; rounds?: number }) => Promise<boolean>
+  setFlag: (flag: Flag, value: boolean) => Promise<boolean>
+  updateParticipant: (
+    id: string,
+    patch: { name?: string; gender?: 'M' | 'F'; look?: number; gift_no?: number | null },
+  ) => Promise<boolean>
+  resetPin: (id: string) => Promise<boolean>
+  setAdminPin: (pin: string) => Promise<boolean>
+  resetEvent: () => Promise<boolean>
+  autoSchedule: () => Promise<boolean>
+  updateMatchPlayers: (matchId: string, slot: 'A0' | 'A1' | 'B0' | 'B1', playerId: string) => Promise<boolean>
+  drawGifts: () => Promise<boolean>
+  revealGift: (receiverId: string) => Promise<boolean>
+  resetGifts: () => Promise<boolean>
+  assignMissions: () => Promise<boolean>
+  setMissionSuccess: (participantId: string, success: boolean | null) => Promise<boolean>
 }
 
-const initialState = (): State => ({
-  settings: {
-    eventTitle: '테니스 크리스마스 송년회',
-    eventDate: '2026-12-26',
-    rounds: 4,
-    adminPinHash: DEFAULT_ADMIN_PIN_HASH,
-  },
-  participants: DEFAULT_PARTICIPANTS,
-  matches: [],
-  scheduleLocked: false,
-  gifts: [],
-  giftOrder: [],
-  missions: DEFAULT_MISSIONS,
-  missionAssignments: [],
-  missionsRevealed: false,
-  awards: DEFAULT_AWARDS,
-  votes: [],
-  votingOpen: false,
-  awardsRevealed: false,
-  session: { userId: null, isAdmin: false },
-})
+/** 화면은 이벤트 로딩이 끝난 뒤에만 렌더링되므로 non-null */
+export const useEvent = () => useStore((s) => s.event!)
 
-export const useStore = create<State & Actions>()(
-  persist(
-    (set, get) => ({
-      ...initialState(),
+const tokenKey =(kind: 'user' | 'admin') => `after-set:${EVENT_SLUG}:${kind}`
+const saveToken = (kind: 'user' | 'admin', token: string | null) => {
+  if (token) localStorage.setItem(tokenKey(kind), token)
+  else localStorage.removeItem(tokenKey(kind))
+}
 
-      login: (userId, pin) => {
-        const p = get().participants.find((x) => x.id === userId)
-        if (!p) return 'wrong'
-        const h = hashPin(pin)
-        if (p.pinHash === null) {
-          set((s) => ({
-            participants: s.participants.map((x) => (x.id === userId ? { ...x, pinHash: h } : x)),
-            session: { userId, isAdmin: false },
-          }))
-          return 'set'
+let channel: RealtimeChannel | null = null
+const timers = new Map<string, ReturnType<typeof setTimeout>>()
+/** 실시간 이벤트가 몰려도 테이블별로 한 번만 다시 읽는다 */
+const debounce = (key: string, fn: () => void, ms = 150) => {
+  clearTimeout(timers.get(key))
+  timers.set(key, setTimeout(fn, ms))
+}
+
+export const useStore = create<State & Actions>()((set, get) => {
+  const eventId = () => get().event!.id
+
+  const refreshEvent = async () => {
+    const prev = get().event
+    const ev = await api.fetchEvent(eventId())
+    set({ event: ev })
+    // 비공개 데이터나 공개 플래그가 바뀌었으면 RPC 로 다시 조회
+    if (
+      !prev ||
+      prev.rev !== ev.rev ||
+      prev.missionsRevealed !== ev.missionsRevealed ||
+      prev.awardsRevealed !== ev.awardsRevealed
+    ) {
+      await get().refreshPrivate()
+    }
+  }
+  const refreshParticipants = async () => set({ participants: await api.fetchParticipants(eventId()) })
+  const refreshMatches = async () => set({ matches: await api.fetchMatches(eventId()) })
+  const refreshGifts = async () => set({ gifts: await api.fetchGifts(eventId()) })
+
+  /** 세션 오류가 나면 저장된 토큰이 아직 유효한지 다시 확인한다 */
+  const revalidate = async () => {
+    const { userToken, adminToken } = get()
+    const user = userToken ? await api.checkSession(userToken).catch(() => null) : null
+    const adm = adminToken ? await api.checkSession(adminToken).catch(() => null) : null
+    const nextUser = user?.participant_id ? userToken : null
+    const nextAdmin = adm?.is_admin ? adminToken : null
+    saveToken('user', nextUser)
+    saveToken('admin', nextAdmin)
+    set({
+      userToken: nextUser,
+      adminToken: nextAdmin,
+      session: { userId: user?.participant_id ?? null, isAdmin: !!nextAdmin },
+    })
+  }
+
+  const fail = async (e: unknown) => {
+    const msg = e instanceof Error ? e.message : String(e)
+    set({ toast: msg })
+    if (e instanceof ApiError && (e.code === 'invalid_session' || e.code === 'not_admin')) await revalidate()
+  }
+
+  /** 실패하면 토스트를 띄우고 false 반환 */
+  const guard = async (fn: () => Promise<unknown>, after?: () => Promise<unknown>) => {
+    try {
+      await fn()
+      if (after) await after()
+      return true
+    } catch (e) {
+      await fail(e)
+      return false
+    }
+  }
+
+  const adminToken = () => {
+    const t = get().adminToken
+    if (!t) throw new ApiError('not_admin')
+    return t
+  }
+
+  const subscribe = () => {
+    if (!supabase || channel) return
+    const id = eventId()
+    channel = supabase
+      .channel(`event-${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `id=eq.${id}` }, () =>
+        debounce('event', () => void refreshEvent().catch(fail)),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'participants', filter: `event_id=eq.${id}` }, () =>
+        debounce('participants', () => void refreshParticipants().catch(fail)),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `event_id=eq.${id}` }, () =>
+        debounce('matches', () => void refreshMatches().catch(fail)),
+      )
+      // 삭제 이벤트는 필터가 적용되지 않으므로 필터 없이 받는다
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'matches' }, () =>
+        debounce('matches', () => void refreshMatches().catch(fail)),
+      )
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'gift_slots', filter: `event_id=eq.${id}` }, () =>
+        debounce('gifts', () => void refreshGifts().catch(fail)),
+      )
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'gift_slots' }, () =>
+        debounce('gifts', () => void refreshGifts().catch(fail)),
+      )
+      .subscribe((status) => {
+        const connected = status === 'SUBSCRIBED'
+        const wasConnected = get().connected
+        set({ connected })
+        // 끊겼다가 다시 연결되면 놓친 변경을 한 번에 따라잡는다
+        if (connected && !wasConnected && get().status === 'ready') void get().refreshAll()
+      })
+
+    const catchUp = () => {
+      if (document.visibilityState === 'visible') void get().refreshAll()
+    }
+    window.addEventListener('online', catchUp)
+    document.addEventListener('visibilitychange', catchUp)
+  }
+
+  return {
+    status: isConfigured ? 'loading' : 'unconfigured',
+    loadError: null,
+    connected: false,
+    toast: null,
+    event: null,
+    participants: [],
+    matches: [],
+    gifts: [],
+    myMissionId: null,
+    missionResults: [],
+    myVotes: {},
+    voteProgress: 0,
+    awardTallies: [],
+    missions: DEFAULT_MISSIONS,
+    awards: DEFAULT_AWARDS,
+    userToken: localStorage.getItem(tokenKey('user')),
+    adminToken: localStorage.getItem(tokenKey('admin')),
+    session: { userId: null, isAdmin: false },
+
+    init: async () => {
+      if (!isConfigured || get().event) return
+      try {
+        const ev = await api.fetchEventBySlug(EVENT_SLUG)
+        if (!ev) {
+          set({ status: 'not_found' })
+          return
         }
-        if (p.pinHash !== h) return 'wrong'
-        set({ session: { userId, isAdmin: false } })
-        return 'ok'
-      },
-      adminLogin: (pin) => {
-        if (hashPin(pin) !== get().settings.adminPinHash) return false
-        set((s) => ({ session: { ...s.session, isAdmin: true } }))
-        return true
-      },
-      logout: () => set({ session: { userId: null, isAdmin: false } }),
-
-      updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
-      setAdminPin: (pin) =>
-        set((s) => ({ settings: { ...s.settings, adminPinHash: hashPin(pin) } })),
-      updateParticipant: (id, patch) =>
-        set((s) => ({
-          participants: s.participants.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-        })),
-      resetPin: (id) =>
-        set((s) => ({
-          participants: s.participants.map((p) => (p.id === id ? { ...p, pinHash: null } : p)),
-        })),
-
-      autoSchedule: () => {
-        const { participants, settings } = get()
-        const r = generateSchedule(participants, settings.rounds)
-        if (r.error) return r.error
-        set({ matches: r.matches, scheduleLocked: false })
-        return null
-      },
-      updateMatchPlayers: (matchId, slot, playerId) =>
-        set((s) => ({
-          matches: s.matches.map((m) => {
-            if (m.id !== matchId) return m
-            const teamA: [string, string] = [...m.teamA]
-            const teamB: [string, string] = [...m.teamB]
-            if (slot === 'A0') teamA[0] = playerId
-            if (slot === 'A1') teamA[1] = playerId
-            if (slot === 'B0') teamB[0] = playerId
-            if (slot === 'B1') teamB[1] = playerId
-            return { ...m, teamA, teamB }
-          }),
-        })),
-      setLocked: (locked) => set({ scheduleLocked: locked }),
-      setScore: (matchId, scoreA, scoreB) =>
-        set((s) => ({
-          matches: s.matches.map((m) => (m.id === matchId ? { ...m, scoreA, scoreB } : m)),
-        })),
-
-      // 전체 배정을 한 번에 확정한 뒤 순차 공개 → 본인 선물 제외 + 중복 당첨 방지
-      drawGifts: () => {
-        const ids = get().participants.map((p) => p.id)
-        const d = derangement(ids)
-        set({
-          gifts: ids.map((receiverId) => ({ receiverId, giverId: d[receiverId], revealed: false })),
-          giftOrder: shuffle(ids),
-        })
-      },
-      revealNextGift: () => {
-        const { giftOrder, gifts } = get()
-        const next = giftOrder.find((id) => !gifts.find((g) => g.receiverId === id)?.revealed)
-        if (next) get().revealGift(next)
-      },
-      revealGift: (receiverId) =>
-        set((s) => ({
-          gifts: s.gifts.map((g) => (g.receiverId === receiverId ? { ...g, revealed: true } : g)),
-        })),
-      resetGifts: () => set({ gifts: [], giftOrder: [] }),
-
-      assignMissions: () => {
-        const { participants, missions } = get()
-        const pool = shuffle(missions)
-        set({
-          missionAssignments: participants.map((p, i) => ({
-            participantId: p.id,
-            missionId: pool[i % pool.length].id,
-            success: null,
-          })),
-          missionsRevealed: false,
-        })
-      },
-      setMissionSuccess: (participantId, success) =>
-        set((s) => ({
-          missionAssignments: s.missionAssignments.map((a) =>
-            a.participantId === participantId ? { ...a, success } : a,
-          ),
-        })),
-      setMissionsRevealed: (v) => set({ missionsRevealed: v }),
-
-      castVote: (awardId, targetId) => {
-        const voterId = get().session.userId
-        if (!voterId || voterId === targetId || !get().votingOpen) return
-        set((s) => ({
-          votes: [
-            ...s.votes.filter((v) => !(v.awardId === awardId && v.voterId === voterId)),
-            { awardId, voterId, targetId },
-          ],
-        }))
-      },
-      setVotingOpen: (v) => set({ votingOpen: v }),
-      setAwardsRevealed: (v) => set({ awardsRevealed: v }),
-
-      importData: (json) => {
-        try {
-          const data = JSON.parse(json)
-          if (!data || !Array.isArray(data.participants)) return false
-          set({ ...initialState(), ...data, session: get().session })
-          return true
-        } catch {
-          return false
-        }
-      },
-      resetAll: () => set({ ...initialState() }),
-    }),
-    {
-      name: 'after-set',
-      version: 1,
-      // 세션은 탭 단위로만 유지 (폰을 돌려 쓸 때 다음 사람이 이전 로그인을 이어받지 않도록)
-      partialize: (s) => {
-        const rest: Partial<State & Actions> = { ...s }
-        delete rest.session
-        return rest
-      },
+        set({ event: ev })
+        await revalidate()
+        await get().refreshAll()
+        set({ status: 'ready' })
+        subscribe()
+      } catch (e) {
+        set({ status: 'error', loadError: e instanceof Error ? e.message : String(e) })
+      }
     },
-  ),
-)
 
-export function exportData(): string {
-  const data = Object.fromEntries(
-    Object.entries(useStore.getState()).filter(([k, v]) => k !== 'session' && typeof v !== 'function'),
-  )
-  return JSON.stringify(data, null, 2)
-}
+    refreshAll: async () => {
+      if (!get().event) return
+      try {
+        await Promise.all([refreshParticipants(), refreshMatches(), refreshGifts()])
+        await refreshEvent()
+        await get().refreshPrivate()
+      } catch (e) {
+        await fail(e)
+      }
+    },
 
-export const useParticipant = (id: string | null) =>
-  useStore((s) => s.participants.find((p) => p.id === id) ?? null)
+    refreshPrivate: async () => {
+      const { event, userToken } = get()
+      if (!event) return
+      const [myMissionId, myVotes, voteProgress, missionResults, awardTallies] = await Promise.all([
+        userToken ? api.getMyMission(userToken) : Promise.resolve(null),
+        userToken ? api.getMyVotes(userToken) : Promise.resolve({}),
+        api.getVoteProgress(event.id),
+        event.missionsRevealed ? api.getMissionResults(event.id) : Promise.resolve([]),
+        event.awardsRevealed ? api.getAwardResults(event.id) : Promise.resolve([]),
+      ])
+      set({ myMissionId, myVotes, voteProgress, missionResults, awardTallies })
+    },
+
+    showToast: (toast) => set({ toast }),
+
+    login: async (participantId, pin) => {
+      try {
+        const r = await api.login(eventId(), participantId, pin)
+        if ('error' in r) {
+          if (r.error === 'wrong_pin') return 'PIN이 맞지 않아요'
+          if (r.error === 'locked') return '5번 틀려서 5분간 잠겼어요. 운영자에게 PIN 초기화를 요청하세요.'
+          return new ApiError(r.error).message
+        }
+        saveToken('user', r.token)
+        set({ userToken: r.token, session: { ...get().session, userId: participantId } })
+        await Promise.all([refreshParticipants(), get().refreshPrivate()])
+        return null
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e)
+      }
+    },
+
+    adminLogin: async (pin) => {
+      try {
+        const r = await api.adminLogin(eventId(), pin)
+        if ('error' in r) {
+          if (r.error === 'wrong_pin') return 'PIN이 맞지 않아요'
+          if (r.error === 'locked') return '5번 틀려서 5분간 잠겼어요.'
+          return new ApiError(r.error).message
+        }
+        saveToken('admin', r.token)
+        set({ adminToken: r.token, session: { ...get().session, isAdmin: true } })
+        return null
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e)
+      }
+    },
+
+    logout: async () => {
+      const { userToken, adminToken } = get()
+      await Promise.all([userToken && api.logout(userToken), adminToken && api.logout(adminToken)]).catch(() => {})
+      saveToken('user', null)
+      saveToken('admin', null)
+      set({
+        userToken: null,
+        adminToken: null,
+        session: { userId: null, isAdmin: false },
+        myMissionId: null,
+        myVotes: {},
+      })
+    },
+
+    setScore: (matchId, a, b) =>
+      guard(() => {
+        const t = get().userToken ?? get().adminToken
+        if (!t) throw new ApiError('invalid_session')
+        return api.setScore(t, matchId, a, b)
+      }, refreshMatches),
+
+    castVote: (awardId, targetId) =>
+      guard(() => {
+        const t = get().userToken
+        if (!t) throw new ApiError('not_participant')
+        // 낙관적 업데이트: 누르자마자 선택 표시
+        set({ myVotes: { ...get().myVotes, [awardId]: targetId } })
+        return api.castVote(t, awardId, targetId)
+      }, get().refreshPrivate),
+
+    updateEvent: (patch) => guard(() => api.admin.updateEvent(adminToken(), patch), refreshEvent),
+    setFlag: (flag, value) => guard(() => api.admin.setFlag(adminToken(), flag, value), refreshEvent),
+    updateParticipant: (id, patch) =>
+      guard(() => api.admin.updateParticipant(adminToken(), id, patch), refreshParticipants),
+    resetPin: (id) => guard(() => api.admin.resetPin(adminToken(), id), refreshParticipants),
+    setAdminPin: (pin) => guard(() => api.admin.setAdminPin(adminToken(), pin), refreshEvent),
+    resetEvent: () =>
+      guard(
+        () => api.admin.resetEvent(adminToken()),
+        () => get().refreshAll(),
+      ),
+
+    autoSchedule: () =>
+      guard(async () => {
+        const { participants, event } = get()
+        const r = generateSchedule(participants, event!.rounds)
+        if (r.error) throw new Error(r.error)
+        await api.admin.replaceSchedule(adminToken(), r.matches)
+      }, refreshMatches),
+
+    updateMatchPlayers: (matchId, slot, playerId) =>
+      guard(() => {
+        const m = get().matches.find((x) => x.id === matchId)!
+        // [A0, A1, B0, B1]. 이미 이 경기에 있는 선수를 고르면 두 자리를 맞바꾼다.
+        const four = [...m.teamA, ...m.teamB]
+        const target = ['A0', 'A1', 'B0', 'B1'].indexOf(slot)
+        const existing = four.indexOf(playerId)
+        if (existing >= 0) four[existing] = four[target]
+        four[target] = playerId
+        return api.admin.updateMatchPlayers(adminToken(), matchId, four.slice(0, 2), four.slice(2))
+      }, refreshMatches),
+
+    drawGifts: () => guard(() => api.admin.drawGifts(adminToken()), refreshGifts),
+    revealGift: (receiverId) => guard(() => api.admin.revealGift(adminToken(), receiverId), refreshGifts),
+    resetGifts: () => guard(() => api.admin.resetGifts(adminToken()), refreshGifts),
+    assignMissions: () =>
+      guard(
+        () => api.admin.assignMissions(adminToken(), get().missions.map((m) => m.id)),
+        refreshEvent,
+      ),
+    setMissionSuccess: (participantId, success) =>
+      guard(() => api.admin.setMissionSuccess(adminToken(), participantId, success), get().refreshPrivate),
+  }
+})

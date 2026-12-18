@@ -1,5 +1,6 @@
-import type { AwardDef, MissionDef, Participant } from '../types'
-import { hashPin } from '../lib/random'
+import type { AwardDef, MissionDef } from '../types'
+
+// 참가자와 운영자 PIN 은 Supabase(seed.sql)에서 관리한다.
 
 export const DEFAULT_MISSIONS: MissionDef[] = [
   { id: 'm1', title: '칭찬봇', desc: '모든 멤버에게 한 번 이상 칭찬하기' },
@@ -18,15 +19,3 @@ export const DEFAULT_AWARDS: AwardDef[] = [
   { id: 'a5', title: '예능 대상', desc: '오늘의 분위기 메이커', type: 'vote' },
   { id: 'a6', title: '좀비 체력상', desc: '끝까지 지치지 않은 체력왕', type: 'vote' },
 ]
-
-export const DEFAULT_PARTICIPANTS: Participant[] = [
-  { id: 'p1', name: '루돌프', gender: 'M', look: 0, pinHash: null, giftNo: 1 },
-  { id: 'p2', name: '진저맨', gender: 'M', look: 1, pinHash: null, giftNo: 2 },
-  { id: 'p3', name: '눈사람', gender: 'M', look: 2, pinHash: null, giftNo: 3 },
-  { id: 'p4', name: '호두까기', gender: 'M', look: 3, pinHash: null, giftNo: 4 },
-  { id: 'p5', name: '요정', gender: 'F', look: 4, pinHash: null, giftNo: 5 },
-  { id: 'p6', name: '천사', gender: 'F', look: 5, pinHash: null, giftNo: 6 },
-]
-
-export const DEFAULT_ADMIN_PIN = '0000'
-export const DEFAULT_ADMIN_PIN_HASH = hashPin(DEFAULT_ADMIN_PIN)

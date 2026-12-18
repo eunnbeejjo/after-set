@@ -2,14 +2,14 @@ export type Gender = 'M' | 'F'
 
 export interface Participant {
   id: string
+  sort: number
   name: string
   gender: Gender
   /** 아바타 색상 팔레트 인덱스 */
   look: number
-  /** PIN 해시 (미설정 시 null) */
-  pinHash: string | null
   /** 선물 번호 (포장지에 붙인 번호) */
   giftNo: number | null
+  hasPin: boolean
 }
 
 export type MatchKind = 'mixed' | 'mens'
@@ -18,7 +18,7 @@ export interface Match {
   id: string
   /** 1부터 시작하는 경기 순번 */
   order: number
-  /** 블록(라운드) 번호: 혼복 2 + 남복 1 = 1 블록 */
+  /** 라운드 번호: 6인 기준 혼복 2 + 남복 1 = 1 라운드 */
   round: number
   kind: MatchKind
   teamA: [string, string]
@@ -27,13 +27,36 @@ export interface Match {
   scoreB: number | null
 }
 
+export interface EventInfo {
+  id: string
+  slug: string
+  title: string
+  eventDate: string
+  rounds: number
+  scheduleLocked: boolean
+  missionsAssigned: boolean
+  missionsRevealed: boolean
+  votingOpen: boolean
+  awardsRevealed: boolean
+  adminPinChanged: boolean
+  rev: number
+}
+
+export interface GiftSlot {
+  receiverId: string
+  revealOrder: number
+  revealed: boolean
+  /** 공개 전에는 null */
+  giverId: string | null
+}
+
 export interface MissionDef {
   id: string
   title: string
   desc: string
 }
 
-export interface MissionAssignment {
+export interface MissionResult {
   participantId: string
   missionId: string
   success: boolean | null
@@ -47,16 +70,8 @@ export interface AwardDef {
   type: 'record' | 'vote'
 }
 
-export interface Vote {
+export interface AwardTally {
   awardId: string
-  voterId: string
   targetId: string
-}
-
-export interface Settings {
-  eventTitle: string
-  eventDate: string
-  /** 블록 수 (블록당 3경기) */
-  rounds: number
-  adminPinHash: string
+  votes: number
 }

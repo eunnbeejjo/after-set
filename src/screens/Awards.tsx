@@ -1,24 +1,27 @@
 import { useMemo, useState } from 'react'
-import { useStore } from '../store'
+import { useEvent, useStore } from '../store'
 import { AdminGate, Card, Empty } from '../components/ui'
+import { useBusy } from '../components/useBusy'
 import { PixelAvatar } from '../components/PixelAvatar'
 import { computeStandings } from '../lib/ranking'
 import type { AwardDef, Participant } from '../types'
 
 export function Awards() {
+  const event = useEvent()
   const userId = useStore((s) => s.session.userId)
   const participants = useStore((s) => s.participants)
   const matches = useStore((s) => s.matches)
   const awards = useStore((s) => s.awards)
-  const votes = useStore((s) => s.votes)
-  const votingOpen = useStore((s) => s.votingOpen)
-  const revealed = useStore((s) => s.awardsRevealed)
+  const myVotes = useStore((s) => s.myVotes)
+  const tallies = useStore((s) => s.awardTallies)
+  const voteProgress = useStore((s) => s.voteProgress)
   const castVote = useStore((s) => s.castVote)
-  const setVotingOpen = useStore((s) => s.setVotingOpen)
-  const setRevealed = useStore((s) => s.setAwardsRevealed)
+  const setFlag = useStore((s) => s.setFlag)
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const [cert, setCert] = useState<{ award: AwardDef; p: Participant } | null>(null)
+  const [busy, run] = useBusy()
 
+  const { votingOpen, awardsRevealed: revealed } = event
   const voteAwards = awards.filter((a) => a.type === 'vote')
   const standings = useMemo(() => computeStandings(participants, matches), [participants, matches])
 
@@ -28,37 +31,40 @@ export function Awards() {
       if (max === 0) return { list: [], detail: '' }
       return { list: standings.filter((s) => s.wins === max).map((s) => s.participant), detail: `${max}승` }
     }
-    const tally = new Map<string, number>()
-    for (const v of votes) if (v.awardId === a.id) tally.set(v.targetId, (tally.get(v.targetId) ?? 0) + 1)
-    const max = Math.max(0, ...tally.values())
+    const rows = tallies.filter((t) => t.awardId === a.id)
+    const max = Math.max(0, ...rows.map((t) => t.votes))
     if (max === 0) return { list: [], detail: '' }
-    return { list: participants.filter((p) => tally.get(p.id) === max), detail: `${max}표` }
+    const ids = new Set(rows.filter((t) => t.votes === max).map((t) => t.targetId))
+    return { list: participants.filter((p) => ids.has(p.id)), detail: `${max}표` }
   }
-
-  const voterCount = new Set(votes.map((v) => v.voterId)).size
 
   return (
     <>
       <Card title="🎖️ 연말 시상식">
         <p className="text-xs text-bark">
-          코트의 지배자상은 경기 기록으로, 나머지는 익명 투표로 정해요. 누가 누구를 뽑았는지는 아무도 볼 수 없어요. (자기 자신에게는 투표 불가)
+          코트의 지배자상은 경기 기록으로, 나머지는 익명 투표로 정해요. 투표 원본은 서버에 비공개로 저장되고 발표 때는 득표 수만 공개돼요. (자기 자신에게는 투표 불가)
         </p>
         <AdminGate label="시상식 관리 (운영자)">
           <div className="admin-box">
             <p className="text-xs">
-              투표 참여: {voterCount}/{participants.length}명
+              투표 참여: {voteProgress}/{participants.length}명
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <button className="btn" onClick={() => setVotingOpen(!votingOpen)} disabled={revealed}>
+              <button
+                className="btn"
+                onClick={() => run(() => setFlag('voting_open', !votingOpen))}
+                disabled={revealed || busy}
+              >
                 {votingOpen ? '⏹ 투표 마감' : '▶ 투표 시작'}
               </button>
               <button
                 className="btn btn-red"
-                onClick={() => {
-                  setVotingOpen(false)
-                  setRevealed(!revealed)
-                  setOpened(new Set())
-                }}
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    if (await setFlag('awards_revealed', !revealed)) setOpened(new Set())
+                  })
+                }
               >
                 {revealed ? '발표 취소' : '🏆 시상 발표'}
               </button>
@@ -74,7 +80,7 @@ export function Awards() {
         votingOpen &&
         userId &&
         voteAwards.map((a) => {
-          const my = votes.find((v) => v.awardId === a.id && v.voterId === userId)
+          const my = myVotes[a.id]
           return (
             <Card key={a.id} title={a.title} right={my ? <span className="text-xs text-pine">✔ 투표함</span> : null}>
               <p className="text-xs text-bark">{a.desc}</p>
@@ -84,7 +90,7 @@ export function Awards() {
                   .map((p) => (
                     <button
                       key={p.id}
-                      className={`tile ${my?.targetId === p.id ? 'bg-gold shadow-[inset_0_0_0_3px_var(--color-santa)]' : ''}`}
+                      className={`tile ${my === p.id ? 'bg-gold shadow-[inset_0_0_0_3px_var(--color-santa)]' : ''}`}
                       onClick={() => castVote(a.id, p.id)}
                     >
                       <PixelAvatar gender={p.gender} look={p.look} size={44} />
@@ -142,7 +148,7 @@ export function Awards() {
 }
 
 function Certificate({ award, p, onClose }: { award: AwardDef; p: Participant; onClose: () => void }) {
-  const settings = useStore((s) => s.settings)
+  const event = useEvent()
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div
@@ -154,11 +160,11 @@ function Certificate({ award, p, onClose }: { award: AwardDef; p: Participant; o
         <PixelAvatar gender={p.gender} look={p.look} size={96} />
         <p className="font-title text-[22px]">{p.name}</p>
         <p className="text-sm leading-relaxed">
-          위 사람은 {settings.eventTitle}에서
+          위 사람은 {event.title}에서
           <br />「{award.desc}」의 영예를 안았기에
           <br />이 상장을 수여합니다.
         </p>
-        <p className="text-xs">{settings.eventDate.replaceAll('-', '. ')}.</p>
+        <p className="text-xs">{event.eventDate.replaceAll('-', '. ')}.</p>
         <p className="text-pine">🎄 AFTER SET 🎄</p>
         <div className="no-print flex items-center gap-2">
           <button className="btn btn-sm" onClick={() => window.print()}>
