@@ -1,0 +1,246 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: Galmuri11;
+  font-weight: 400;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri11.woff2') format('woff2');
+}
+@font-face {
+  font-family: Galmuri11;
+  font-weight: 700;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri11-Bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: Galmuri14;
+  font-weight: 400;
+  font-display: swap;
+  src: url('galmuri/dist/Galmuri14.woff2') format('woff2');
+}
+
+/* ---------- 디자인 토큰 ---------- */
+@theme {
+  --color-santa: #c8202b;
+  --color-santa-dark: #8e141c;
+  --color-pine: #1f6b3a;
+  --color-pine-dark: #0f3d22;
+  --color-pine-light: #eef6ea;
+  --color-cream: #fbf3df;
+  --color-cream-2: #f2e3bf;
+  --color-paper: #fffaf0;
+  --color-ink: #2a1a12;
+  --color-gold: #f4d35e;
+  --color-gold-light: #fff1cc;
+  --color-bark: #7a6a58;
+
+  --font-pixel: 'Galmuri11', system-ui, sans-serif;
+  --font-title: 'Galmuri14', 'Galmuri11', sans-serif;
+
+  --shadow-px-sm: 2px 2px 0 var(--color-ink);
+  --shadow-px: 3px 3px 0 var(--color-ink);
+  --shadow-px-lg: 4px 4px 0 var(--color-ink);
+  --shadow-px-xl: 5px 5px 0 var(--color-ink);
+
+  --animate-pop: pop 0.4s steps(4);
+  --animate-blink: blink 1s steps(2) infinite;
+  --animate-flip: flip 0.35s steps(5);
+  --animate-wobble: wobble 1.6s steps(4) infinite;
+  --animate-shake: shake 0.1s steps(2) infinite;
+  --animate-lid-off: lid-off 1.6s steps(8) forwards;
+  --animate-snow: snow 18s linear infinite;
+
+  @keyframes pop {
+    0% {
+      transform: scale(0.3);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  @keyframes flip {
+    0% {
+      transform: scaleX(0);
+    }
+    100% {
+      transform: scaleX(1);
+    }
+  }
+  @keyframes wobble {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    25% {
+      transform: rotate(-4deg);
+    }
+    75% {
+      transform: rotate(4deg);
+    }
+  }
+  @keyframes shake {
+    0% {
+      transform: translateX(-4px);
+    }
+    100% {
+      transform: translateX(4px);
+    }
+  }
+  @keyframes lid-off {
+    0%,
+    60% {
+      transform: translateY(0);
+    }
+    100% {
+      transform: translateY(-120px) rotate(-25deg);
+      opacity: 0;
+    }
+  }
+  @keyframes snow {
+    to {
+      background-position:
+        0 900px,
+        25px 585px;
+    }
+  }
+}
+
+/* ---------- 기본 ---------- */
+@layer base {
+  html {
+    @apply bg-pine-dark font-pixel text-ink;
+    -webkit-font-smoothing: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply min-h-dvh;
+    background:
+      repeating-linear-gradient(45deg, rgb(255 255 255 / 0.03) 0 8px, transparent 8px 16px),
+      var(--color-pine-dark);
+  }
+  input,
+  select {
+    @apply min-h-10 min-w-0 rounded-none border-2 border-ink bg-white p-2;
+  }
+  input[type='checkbox'] {
+    @apply size-[18px] min-h-0 p-0;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+}
+
+/* ---------- 반복되는 도트 부품 ---------- */
+@layer components {
+  .card {
+    @apply flex flex-col gap-2.5 border-3 border-ink bg-paper p-3.5 shadow-px-lg;
+  }
+  .btn {
+    @apply min-h-12 border-3 border-ink bg-pine px-4 py-2.5 text-cream shadow-px transition-transform duration-75;
+    &:active:not(:disabled) {
+      @apply translate-x-[3px] translate-y-[3px] shadow-none;
+    }
+    &:disabled {
+      @apply cursor-not-allowed opacity-45;
+    }
+  }
+  .btn-red {
+    @apply bg-santa;
+  }
+  .btn-ghost {
+    @apply bg-cream text-ink;
+  }
+  .btn-sm {
+    @apply min-h-[38px] px-2.5 py-1.5 text-[13px] shadow-px-sm;
+  }
+  .admin-box {
+    @apply flex flex-col gap-2 border-2 border-dashed border-pine bg-pine-light p-2.5;
+  }
+  .tile {
+    @apply flex flex-col items-center gap-1 border-3 border-ink bg-cream-2 px-1 py-2.5 hover:bg-gold focus-visible:bg-gold;
+  }
+  .list-row {
+    @apply flex items-center gap-2 border-2 border-ink bg-cream-2 p-1.5;
+  }
+}
+
+/* ---------- 선물 상자 (가상 요소가 많아 CSS로 유지) ---------- */
+.giftbox {
+  @apply relative size-[140px] animate-wobble border-none bg-transparent disabled:cursor-default;
+
+  & .box {
+    @apply absolute inset-x-[15px] bottom-0 h-[90px] border-4 border-ink bg-santa;
+  }
+  & .lid {
+    @apply absolute inset-x-[5px] top-[30px] z-2 h-[26px] border-4 border-ink bg-santa-dark;
+  }
+  & .ribbon {
+    @apply absolute top-[30px] bottom-0 left-[60px] z-3 w-5 border-x-4 border-ink bg-gold;
+    &::before,
+    &::after {
+      content: '';
+      @apply absolute -top-[26px] size-6 border-4 border-ink bg-gold;
+    }
+    &::before {
+      @apply -left-[30px];
+    }
+    &::after {
+      @apply -right-[30px];
+    }
+  }
+  &.opening {
+    @apply animate-shake;
+    & .lid,
+    & .ribbon {
+      @apply animate-lid-off;
+    }
+  }
+}
+
+/* ---------- 도트 눈 ---------- */
+.snow {
+  @apply pointer-events-none absolute inset-0 z-0 animate-snow opacity-70;
+  background-image:
+    radial-gradient(#d9e8f0 1.5px, transparent 2px), radial-gradient(#e7eef2 1px, transparent 1.5px);
+  background-size:
+    90px 90px,
+    55px 55px;
+  background-position:
+    0 0,
+    25px 35px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+  }
+}
+
+/* ---------- 상장 인쇄 ---------- */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .certificate,
+  .certificate * {
+    visibility: visible;
+  }
+  .certificate {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
