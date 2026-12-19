@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useEvent, useStore } from '../store'
 import { Card } from '../components/ui'
 import { useBusy } from '../components/useBusy'
-import { CAR_LABEL, feeSummary, formatDate, won } from '../lib/join'
+import { bankCopyText, CAR_LABEL, feeSummary, formatDate, parseBank, won } from '../lib/join'
 import type { CarOption, Rsvp } from '../types'
 
 /** 입금 확인 전 참가자가 보는 화면: 안내 + 응답 + 정산 */
@@ -80,21 +80,17 @@ function EventInfoCard() {
 function FeeCard() {
   const event = useEvent()
   const participants = useStore((s) => s.participants)
-  const bankAccount = useStore((s) => s.bankAccount)
+  const bank = parseBank(useStore((s) => s.bankAccount))
+  const copyText = bankCopyText(bank)
   const me = useStore((s) => s.participants.find((p) => p.id === s.session.userId))
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
   const fee = feeSummary(event, participants)
   const line = 'flex justify-between text-sm'
 
   const copy = async () => {
-    if (!bankAccount) return
-    try {
-      await navigator.clipboard.writeText(bankAccount)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      /* 클립보드 권한이 없으면 길게 눌러 복사 */
-    }
+    if (!copyText) return
+    setCopied((await copyToClipboard(copyText)) ? 'ok' : 'fail')
+    setTimeout(() => setCopied(null), 2000)
   }
 
   return (
@@ -120,16 +116,20 @@ function FeeCard() {
         </span>
         <b className="font-title text-xl text-santa">{won(fee.perPerson)}</b>
       </p>
-      {bankAccount ? (
+      {copyText ? (
         <div className="flex items-center gap-2 border-2 border-ink bg-cream-2 p-2">
-          <span className="flex-1 text-sm break-all select-all">{bankAccount}</span>
+          <span className="flex flex-1 flex-col text-sm break-all">
+            <span className="select-all">{copyText}</span>
+            {bank.holder && <span className="text-xs text-bark">예금주 {bank.holder}</span>}
+          </span>
           <button className="btn btn-sm" onClick={copy}>
-            {copied ? '복사됨!' : '복사'}
+            {copied === 'ok' ? '복사됨!' : '복사'}
           </button>
         </div>
       ) : (
         <p className="text-xs text-bark">입금 계좌는 운영자가 곧 등록해요.</p>
       )}
+      {copied === 'fail' && <p className="text-xs text-santa">복사가 막혀 있어요. 계좌번호를 길게 눌러 복사해주세요.</p>}
     </Card>
   )
 }
@@ -208,4 +208,36 @@ function Choice({
       {children}
     </button>
   )
+}
+
+/**
+ * 클립보드 복사. navigator.clipboard 는 https·localhost 에서만 되고 일부 인앱 브라우저(카톡 등)는 막으므로
+ * 실패하면 숨긴 textarea + execCommand('copy') 로 한 번 더 시도한다.
+ */
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* 아래 방식으로 재시도 */
+  }
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.top = '0'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  ta.setSelectionRange(0, text.length) // iOS
+  let ok: boolean
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  document.body.removeChild(ta)
+  return ok
 }

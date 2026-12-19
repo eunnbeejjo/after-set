@@ -28,3 +28,28 @@ export function feeSummary(event: EventInfo, participants: Participant[]) {
   const perPerson = n ? Math.ceil(total / n / 100) * 100 : 0
   return { total, n, perPerson, byAnswers: tennis > 0 }
 }
+
+/** 입금 계좌. DB 에는 bank_account 한 칸에 JSON 으로 저장한다 */
+export interface BankAccount {
+  bank: string
+  number: string
+  holder: string
+}
+
+const EMPTY_BANK: BankAccount = { bank: '', number: '', holder: '' }
+
+export function parseBank(raw: string | null): BankAccount {
+  if (!raw) return EMPTY_BANK
+  try {
+    const v = JSON.parse(raw) as Partial<BankAccount>
+    if (v && typeof v === 'object') return { bank: v.bank ?? '', number: v.number ?? '', holder: v.holder ?? '' }
+  } catch {
+    /* 예전처럼 한 줄로 적은 값이면 통째로 계좌번호 칸에 */
+  }
+  return { ...EMPTY_BANK, number: raw }
+}
+
+export const serializeBank = (b: BankAccount) => (b.bank || b.number || b.holder ? JSON.stringify(b) : '')
+
+/** 복사용: "은행 계좌번호" (예금주는 송금 앱이 알아서 보여주므로 뺀다) */
+export const bankCopyText = (b: BankAccount) => [b.bank, b.number].filter(Boolean).join(' ')

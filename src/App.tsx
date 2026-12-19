@@ -10,6 +10,7 @@ import { Mission } from './screens/Mission'
 import { Awards } from './screens/Awards'
 import { Settings } from './screens/Settings'
 import { Prep } from './screens/Join'
+import { Invitation } from './components/Invitation'
 
 export type Tab = 'home' | 'match' | 'ranking' | 'gift' | 'mission' | 'awards' | 'settings'
 
@@ -25,15 +26,18 @@ const TABS: { id: Tab; icon: string; label: string }[] = [
 
 export default function App() {
   const status = useStore((s) => s.status)
-  const loadError = useStore((s) => s.loadError)
   const init = useStore((s) => s.init)
 
   useEffect(() => {
     void init()
   }, [init])
 
-  if (status === 'ready') return <Main />
+  return status === 'ready' ? <Main /> : <Status />
+}
 
+function Status() {
+  const status = useStore((s) => s.status)
+  const loadError = useStore((s) => s.loadError)
   return (
     <Shell>
       <div className="card mt-10 items-center text-center">
@@ -90,6 +94,10 @@ function Main() {
   const needLogin = !me && !session.isAdmin
   const unpaid = !!me && !me.paid && !session.isAdmin
   const gated = needLogin || unpaid
+  // 캐릭터 선택 전에 초대장 → "입장하기"를 한 번 거쳐간다. 헤더 제목을 누르면 다시 볼 수 있다.
+  const [invited, setInvited] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const showInvite = (needLogin && !invited) || inviteOpen
 
   const go = (t: Tab) => {
     setTab(t)
@@ -102,7 +110,11 @@ function Main() {
 
       <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b-3 border-santa-dark bg-santa px-3.5 py-3 text-cream shadow-[0_3px_0_var(--color-gold)]">
         <div>
-          <h1 className="font-title text-lg [text-shadow:2px_2px_0_var(--color-santa-dark)]">{event.title}</h1>
+          <h1 className="font-title text-lg [text-shadow:2px_2px_0_var(--color-santa-dark)]">
+            <button onClick={() => setInviteOpen(true)} title="초대장 보기">
+              {event.title} <span className="text-sm">💌</span>
+            </button>
+          </h1>
           <p className="flex items-center gap-1.5 text-xs">
             {event.eventDate.replaceAll('-', '.')}
             <span
@@ -140,6 +152,16 @@ function Main() {
       </main>
 
       <Toast />
+
+      {showInvite && (
+        <Invitation
+          label={needLogin ? '🎄 입장하기' : '닫기'}
+          onClose={() => {
+            setInvited(true)
+            setInviteOpen(false)
+          }}
+        />
+      )}
 
       <nav className="fixed bottom-0 left-1/2 z-20 grid w-full max-w-[480px] -translate-x-1/2 grid-cols-7 border-t-3 border-pine-dark bg-pine pb-[env(safe-area-inset-bottom)]">
         {TABS.map((t) => (

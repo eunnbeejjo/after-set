@@ -4,7 +4,7 @@ import { AdminGate, Card, CommitInput } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import { PixelAvatar } from '../components/PixelAvatar'
 import { LOOKS } from '../components/looks'
-import { CAR_LABEL, feeSummary, won } from '../lib/join'
+import { CAR_LABEL, feeSummary, parseBank, serializeBank, won, type BankAccount } from '../lib/join'
 import type { Participant } from '../types'
 
 export function Settings() {
@@ -23,7 +23,9 @@ function AdminSettings() {
   const resetPin = useStore((s) => s.resetPin)
   const setAdminPin = useStore((s) => s.setAdminPin)
   const resetEvent = useStore((s) => s.resetEvent)
-  const bankAccount = useStore((s) => s.bankAccount)
+  const bank = parseBank(useStore((s) => s.bankAccount))
+  const saveBank = (patch: Partial<BankAccount>) =>
+    updateEvent({ bank_account: serializeBank({ ...bank, ...patch }) })
   const [newPin, setNewPin] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, run] = useBusy()
@@ -65,7 +67,7 @@ function AdminSettings() {
           <CommitInput
             value={event.place}
             maxLength={60}
-            placeholder="플렉스 테니스"
+            placeholder="용인플렉스테니스장"
             onCommit={(v) => updateEvent({ place: v.trim() })}
           />
         </label>
@@ -87,15 +89,34 @@ function AdminSettings() {
             />
           </label>
         </div>
-        <label className={field}>
-          입금 계좌 (입장한 사람에게만 보여요)
+        <fieldset className="flex flex-col gap-1 text-[13px]">
+          <legend>입금 계좌 (입장한 사람에게만 보여요)</legend>
+          <div className="grid grid-cols-[2fr_3fr] gap-2">
+            <CommitInput
+              value={bank.bank}
+              maxLength={20}
+              placeholder="은행"
+              aria-label="은행"
+              onCommit={(v) => saveBank({ bank: v.trim() })}
+            />
+            <CommitInput
+              value={bank.number}
+              maxLength={30}
+              inputMode="numeric"
+              placeholder="계좌번호"
+              aria-label="계좌번호"
+              onCommit={(v) => saveBank({ number: v.trim() })}
+            />
+          </div>
           <CommitInput
-            value={bankAccount ?? ''}
-            maxLength={80}
-            placeholder="OO은행 000-0000-0000 홍길동"
-            onCommit={(v) => updateEvent({ bank_account: v.trim() })}
+            value={bank.holder}
+            maxLength={20}
+            placeholder="예금주"
+            aria-label="예금주"
+            onCommit={(v) => saveBank({ holder: v.trim() })}
           />
-        </label>
+          <span className="text-xs text-bark">참가자가 복사 버튼을 누르면 "은행 계좌번호"만 복사돼요.</span>
+        </fieldset>
         <p className="text-xs text-bark">
           이벤트 주소(slug): <code>{event.slug}</code>
         </p>

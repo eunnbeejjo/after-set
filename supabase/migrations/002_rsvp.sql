@@ -145,5 +145,5 @@ end $$;
 
 -- 이번 모임 안내값 (앱 설정 탭에서 언제든 수정 가능)
 update public.events set
-  place = '플렉스 테니스', time_text = '14:00 ~ 17:00', court_fee = 132000, ball_fee = 6000
+  place = '용인플렉스테니스장', time_text = '14:00 ~ 17:00', court_fee = 132000, ball_fee = 6000
 where slug = 'xmas-2026' and place = '';

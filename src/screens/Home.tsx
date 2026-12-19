@@ -47,16 +47,18 @@ function Entry() {
   }
 
   return (
-    <Card title="누구세요?">
-      <div className="grid grid-cols-3 gap-2.5">
-        {participants.map((x) => (
-          <button key={x.id} className="tile" onClick={() => setPicked(x.id)}>
-            <PixelAvatar gender={x.gender} look={x.look} size={72} />
-            <span>{x.name}</span>
-          </button>
-        ))}
-      </div>
-    </Card>
+    <>
+      <Card title="누구세요?">
+        <div className="grid grid-cols-3 gap-2.5">
+          {participants.map((x) => (
+            <button key={x.id} className="tile" onClick={() => setPicked(x.id)}>
+              <PixelAvatar gender={x.gender} look={x.look} size={72} />
+              <span>{x.name}</span>
+            </button>
+          ))}
+        </div>
+      </Card>
+    </>
   )
 }
 
@@ -140,7 +142,12 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
       </Card>
 
       <div className="grid grid-cols-2 gap-3">
-        <MenuButton icon="🤫" label="비밀 미션" sub={assignment ? '배정 완료' : '배정 전'} onClick={() => go('mission')} />
+        <MenuButton
+          icon="🤫"
+          label="비밀 미션"
+          sub={assignment ? '배정 완료' : '배정 전'}
+          onClick={() => go('mission')}
+        />
         <MenuButton icon="🏆" label="랭킹" green onClick={() => go('ranking')} />
         <MenuButton icon="🎁" label="시크릿 기프트" green onClick={() => go('gift')} />
         <MenuButton
