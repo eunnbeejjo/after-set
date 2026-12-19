@@ -4,7 +4,7 @@
  * - 모든 변경과 비밀 데이터 조회는 schema.sql 의 RPC 함수를 통한다.
  */
 import { supabase } from './supabase'
-import type { AwardTally, EventInfo, GiftSlot, Match, MissionResult, Participant } from '../types'
+import type { AwardTally, CarOption, EventInfo, GiftSlot, Match, MissionResult, Participant, Rsvp } from '../types'
 
 const ERRORS: Record<string, string> = {
   invalid_session: '입장 정보가 만료됐어요. 다시 입장해주세요.',
@@ -22,6 +22,7 @@ const ERRORS: Record<string, string> = {
   not_participant: '참가자로 입장해야 투표할 수 있어요.',
   bad_pin: 'PIN은 숫자 4자리예요.',
   not_found: '대상을 찾을 수 없어요.',
+  not_paid: '입금 확인 후에 할 수 있어요.',
 }
 
 export class ApiError extends Error {
@@ -63,6 +64,10 @@ interface EventRow {
   voting_open: boolean
   awards_revealed: boolean
   admin_pin_changed: boolean
+  place: string
+  time_text: string
+  court_fee: number
+  ball_fee: number
   rev: number
 }
 const toEvent = (r: EventRow): EventInfo => ({
@@ -77,6 +82,10 @@ const toEvent = (r: EventRow): EventInfo => ({
   votingOpen: r.voting_open,
   awardsRevealed: r.awards_revealed,
   adminPinChanged: r.admin_pin_changed,
+  place: r.place ?? '',
+  timeText: r.time_text ?? '',
+  courtFee: r.court_fee ?? 0,
+  ballFee: r.ball_fee ?? 0,
   rev: Number(r.rev),
 })
 
@@ -88,6 +97,11 @@ interface ParticipantRow {
   look: number
   gift_no: number | null
   has_pin: boolean
+  rsvp_tennis: boolean | null
+  rsvp_party: boolean | null
+  rsvp_chat: boolean | null
+  rsvp_car: CarOption | null
+  paid: boolean
 }
 const toParticipant = (r: ParticipantRow): Participant => ({
   id: r.id,
@@ -97,6 +111,13 @@ const toParticipant = (r: ParticipantRow): Participant => ({
   look: r.look,
   giftNo: r.gift_no,
   hasPin: r.has_pin,
+  rsvp: {
+    tennis: r.rsvp_tennis ?? null,
+    party: r.rsvp_party ?? null,
+    chat: r.rsvp_chat ?? null,
+    car: r.rsvp_car ?? null,
+  },
+  paid: !!r.paid,
 })
 
 interface MatchRow {
@@ -199,12 +220,26 @@ export const setScore = (token: string, matchId: string, a: number | null, b: nu
   rpc<void>('set_score', { p_token: token, p_match: matchId, p_a: a, p_b: b })
 export const castVote = (token: string, awardId: string, targetId: string) =>
   rpc<void>('cast_vote', { p_token: token, p_award: awardId, p_target: targetId })
+export const setMyRsvp = (token: string, patch: Partial<Rsvp>) =>
+  rpc<void>('set_my_rsvp', { p_token: token, p_patch: patch })
+export const getBankAccount = (token: string) => rpc<string | null>('get_bank_account', { p_token: token })
 
 // ---------- 운영자 ----------
 export type Flag = 'schedule_locked' | 'missions_revealed' | 'voting_open' | 'awards_revealed'
 
+export interface EventPatch {
+  title?: string
+  event_date?: string
+  rounds?: number
+  place?: string
+  time_text?: string
+  court_fee?: number
+  ball_fee?: number
+  bank_account?: string
+}
+
 export const admin = {
-  updateEvent: (t: string, patch: { title?: string; event_date?: string; rounds?: number }) =>
+  updateEvent: (t: string, patch: EventPatch) =>
     rpc<void>('admin_update_event', { p_token: t, p_patch: patch }),
   setFlag: (t: string, flag: Flag, value: boolean) =>
     rpc<void>('admin_set_flag', { p_token: t, p_flag: flag, p_value: value }),
@@ -237,4 +272,6 @@ export const admin = {
     rpc<void>('admin_assign_missions', { p_token: t, p_mission_ids: missionIds }),
   setMissionSuccess: (t: string, participantId: string, success: boolean | null) =>
     rpc<void>('admin_set_mission_success', { p_token: t, p_participant: participantId, p_success: success }),
+  setPaid: (t: string, id: string, paid: boolean) =>
+    rpc<void>('admin_set_paid', { p_token: t, p_id: id, p_paid: paid }),
 }

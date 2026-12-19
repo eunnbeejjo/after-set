@@ -3,6 +3,7 @@ import { useEvent, useStore } from '../store'
 import { AdminGate, Badge, Card, Empty, PlayerChip } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import { checkSchedule } from '../lib/schedule'
+import { isTennis } from '../lib/join'
 import type { Match } from '../types'
 
 export function Matches() {
@@ -16,7 +17,9 @@ export function Matches() {
   const [busy, run] = useBusy()
 
   const locked = event.scheduleLocked
-  const check = checkSchedule(matches, participants)
+  const players = participants.filter(isTennis)
+  const noAnswer = participants.filter((p) => p.rsvp.tennis === null)
+  const check = checkSchedule(matches, players)
   const scored = matches.filter((m) => m.scoreA !== null).length
   const byRound = new Map<number, Match[]>()
   for (const m of matches) byRound.set(m.round, [...(byRound.get(m.round) ?? []), m])
@@ -37,6 +40,10 @@ export function Matches() {
 
         <AdminGate label="대진 편성 (운영자)">
           <div className="admin-box">
+            <p className="text-xs">
+              🎾 테니스 참석 {players.length}명: {players.map((p) => p.name).join(', ') || '없음'}
+              {noAnswer.length > 0 && <span className="text-santa"> · 미응답: {noAnswer.map((p) => p.name).join(', ')}</span>}
+            </p>
             <label className="flex flex-wrap items-center gap-2">
               라운드 수
               <select
@@ -76,7 +83,7 @@ export function Matches() {
             {matches.length > 0 && (
               <div className="text-xs">
                 <p className={check.balanced ? 'text-pine' : 'text-santa'}>
-                  출전 횟수: {participants.map((p) => `${p.name} ${check.playCount[p.id]}`).join(' · ')}
+                  출전 횟수: {players.map((p) => `${p.name} ${check.playCount[p.id]}`).join(' · ')}
                 </p>
                 {check.repeatedPartners.length > 0 && (
                   <p className="text-bark">파트너 반복: {check.repeatedPartners.join(', ')}</p>
@@ -114,7 +121,9 @@ function MatchCard({ match: m, editable }: { match: Match; editable: boolean }) 
   const [busy, run] = useBusy()
 
   const four = [...m.teamA, ...m.teamB]
-  const resting = participants.filter((p) => !four.includes(p.id))
+  // 대진 후보: 테니스 참석자 + (응답을 바꿨더라도) 이미 이 경기에 들어가 있는 사람
+  const pool = participants.filter((p) => isTennis(p) || four.includes(p.id))
+  const resting = participants.filter((p) => isTennis(p) && !four.includes(p.id))
   const done = m.scoreA !== null && m.scoreB !== null
   const mine = !!userId && four.includes(userId)
   const canScore = !!userId || isAdmin
@@ -133,7 +142,7 @@ function MatchCard({ match: m, editable }: { match: Match; editable: boolean }) 
       disabled={busy}
       onChange={(e) => run(() => updateMatchPlayers(m.id, slot, e.target.value))}
     >
-      {participants.map((p) => (
+      {pool.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
         </option>

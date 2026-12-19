@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { Card } from '../components/ui'
 import { PixelAvatar } from '../components/PixelAvatar'
 import { computeStandings } from '../lib/ranking'
+import { isTennis } from '../lib/join'
 
 const PODIUM_BLOCK: Record<number, string> = {
   1: 'h-20 bg-santa text-gold',
@@ -14,7 +15,14 @@ export function Ranking() {
   const participants = useStore((s) => s.participants)
   const matches = useStore((s) => s.matches)
   const userId = useStore((s) => s.session.userId)
-  const standings = useMemo(() => computeStandings(participants, matches), [participants, matches])
+  const standings = useMemo(() => {
+    // 테니스 참석자 + 실제로 경기에 나온 사람만 순위표에
+    const played = new Set(matches.flatMap((m) => [...m.teamA, ...m.teamB]))
+    return computeStandings(
+      participants.filter((p) => isTennis(p) || played.has(p.id)),
+      matches,
+    )
+  }, [participants, matches])
   const scored = matches.filter((m) => m.scoreA !== null).length
 
   const podium = standings.filter((s) => s.rank <= 3 && s.played > 0)

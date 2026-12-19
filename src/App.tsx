@@ -9,6 +9,7 @@ import { Gift } from './screens/Gift'
 import { Mission } from './screens/Mission'
 import { Awards } from './screens/Awards'
 import { Settings } from './screens/Settings'
+import { Prep } from './screens/Join'
 
 export type Tab = 'home' | 'match' | 'ranking' | 'gift' | 'mission' | 'awards' | 'settings'
 
@@ -84,6 +85,8 @@ function Main() {
   const connected = useStore((s) => s.connected)
   const me = useStore((s) => s.participants.find((p) => p.id === s.session.userId))
   const logout = useStore((s) => s.logout)
+  // 입금 확인 전 참가자는 입장 준비 화면만 (설정 탭의 운영자 로그인은 열어둔다)
+  const gated = !!me && !me.paid && !session.isAdmin
 
   const go = (t: Tab) => {
     setTab(t)
@@ -122,12 +125,13 @@ function Main() {
       </header>
 
       <main className="relative z-1 flex flex-col gap-3.5 p-3.5">
-        {tab === 'home' && <Home go={go} />}
-        {tab === 'match' && <Matches />}
-        {tab === 'ranking' && <Ranking />}
-        {tab === 'gift' && <Gift />}
-        {tab === 'mission' && <Mission />}
-        {tab === 'awards' && <Awards />}
+        {gated && tab !== 'settings' && <Prep />}
+        {!gated && tab === 'home' && <Home go={go} />}
+        {!gated && tab === 'match' && <Matches />}
+        {!gated && tab === 'ranking' && <Ranking />}
+        {!gated && tab === 'gift' && <Gift />}
+        {!gated && tab === 'mission' && <Mission />}
+        {!gated && tab === 'awards' && <Awards />}
         {tab === 'settings' && <Settings />}
       </main>
 

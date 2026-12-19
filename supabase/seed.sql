@@ -8,8 +8,9 @@ do $$
 declare
   v_event uuid;
 begin
-  insert into public.events (slug, title, event_date, rounds)
-  values ('xmas-2026', '테니스 크리스마스 송년회', '2026-12-26', 4)
+  insert into public.events (slug, title, event_date, rounds, place, time_text, court_fee, ball_fee)
+  values ('xmas-2026', '테니스 크리스마스 송년회', '2026-12-26', 4,
+          '플렉스 테니스', '14:00 ~ 17:00', 132000, 6000)
   returning id into v_event;
 
   insert into private.event_secrets (event_id, admin_pin_hash)

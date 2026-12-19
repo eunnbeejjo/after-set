@@ -31,6 +31,11 @@ create table public.events (
   voting_open boolean not null default false,
   awards_revealed boolean not null default false,
   admin_pin_changed boolean not null default false,
+  -- 참가 안내 (장소·시간·정산)
+  place text not null default '',
+  time_text text not null default '',
+  court_fee int not null default 0 check (court_fee >= 0),
+  ball_fee int not null default 0 check (ball_fee >= 0),
   -- 비공개 데이터(투표·미션)가 바뀔 때마다 증가 → 클라이언트가 RPC 로 다시 조회
   rev bigint not null default 0,
   created_at timestamptz not null default now()
@@ -44,7 +49,14 @@ create table public.participants (
   gender text not null check (gender in ('M', 'F')),
   look int not null default 0 check (look between 0 and 31),
   gift_no int,
-  has_pin boolean not null default false
+  has_pin boolean not null default false,
+  -- 참가 응답 (null = 아직 응답 안 함). 테니스 참석자만 대진에 들어간다.
+  rsvp_tennis boolean,
+  rsvp_party boolean,
+  rsvp_chat boolean,
+  rsvp_car text check (rsvp_car in ('offer', 'want', 'none')),
+  -- 운영자가 입금을 확인하면 true → 앱 전체 메뉴가 열림
+  paid boolean not null default false
 );
 create index on public.participants (event_id);
 
@@ -79,6 +91,8 @@ create table public.gift_slots (
 create table private.event_secrets (
   event_id uuid primary key references public.events on delete cascade,
   admin_pin_hash text not null,
+  -- 입금 계좌: 입장한 사람에게만 get_bank_account 로 보여준다
+  bank_account text not null default '',
   failed int not null default 0,
   locked_until timestamptz
 );
@@ -202,6 +216,18 @@ begin
   end if;
 end $$;
 
+-- 참가자는 입금 확인 후에만 점수 입력·투표 가능 (운영자 세션은 통과)
+create or replace function private.require_paid(s private.sessions)
+returns void
+language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if s.participant_id is not null
+     and not (select paid from public.participants where id = s.participant_id) then
+    raise exception 'not_paid';
+  end if;
+end $$;
+
 revoke all on all functions in schema private from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------
@@ -312,8 +338,17 @@ begin
   update public.events set
     title = coalesce(p_patch ->> 'title', title),
     event_date = coalesce((p_patch ->> 'event_date')::date, event_date),
-    rounds = coalesce((p_patch ->> 'rounds')::int, rounds)
+    rounds = coalesce((p_patch ->> 'rounds')::int, rounds),
+    place = coalesce(p_patch ->> 'place', place),
+    time_text = coalesce(p_patch ->> 'time_text', time_text),
+    court_fee = coalesce((p_patch ->> 'court_fee')::int, court_fee),
+    ball_fee = coalesce((p_patch ->> 'ball_fee')::int, ball_fee)
   where id = v_event;
+  if p_patch ? 'bank_account' then
+    update private.event_secrets set bank_account = coalesce(p_patch ->> 'bank_account', '')
+    where event_id = v_event;
+    perform private.bump(v_event);
+  end if;
 end $$;
 
 create or replace function public.admin_set_flag(p_token uuid, p_flag text, p_value boolean)
@@ -460,6 +495,7 @@ as $$
 declare
   s private.sessions := private.require_session(p_token);
 begin
+  perform private.require_paid(s);
   update public.matches set score_a = p_a, score_b = p_b, updated_at = now()
   where id = p_match and event_id = s.event_id;
   if not found then
@@ -616,6 +652,7 @@ begin
   if s.participant_id is null then
     raise exception 'not_participant';
   end if;
+  perform private.require_paid(s);
   if not (select voting_open from public.events where id = s.event_id) then
     raise exception 'voting_closed';
   end if;
@@ -662,3 +699,54 @@ as $$
   where v.event_id = p_event and e.awards_revealed
   group by v.award_id, v.target_id;
 $$;
+
+-- ---------------------------------------------------------------------
+-- 참가 응답 / 입금 확인
+-- ---------------------------------------------------------------------
+
+-- 본인 응답 저장. p_patch: {tennis?, party?, chat?, car?} (null 로 응답 취소)
+create or replace function public.set_my_rsvp(p_token uuid, p_patch jsonb)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  s private.sessions := private.require_session(p_token);
+begin
+  if s.participant_id is null then
+    raise exception 'not_participant';
+  end if;
+  -- 대진이 확정된 뒤에는 테니스 참석 여부를 바꿀 수 없다
+  if p_patch ? 'tennis' and (select schedule_locked from public.events where id = s.event_id) then
+    raise exception 'schedule_locked';
+  end if;
+  update public.participants set
+    rsvp_tennis = case when p_patch ? 'tennis' then (p_patch ->> 'tennis')::boolean else rsvp_tennis end,
+    rsvp_party = case when p_patch ? 'party' then (p_patch ->> 'party')::boolean else rsvp_party end,
+    rsvp_chat = case when p_patch ? 'chat' then (p_patch ->> 'chat')::boolean else rsvp_chat end,
+    rsvp_car = case when p_patch ? 'car' then p_patch ->> 'car' else rsvp_car end
+  where id = s.participant_id;
+end $$;
+
+create or replace function public.admin_set_paid(p_token uuid, p_id uuid, p_paid boolean)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_event uuid := private.require_admin(p_token);
+begin
+  update public.participants set paid = p_paid where id = p_id and event_id = v_event;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end $$;
+
+-- 입금 계좌: 입장한 참가자·운영자에게만
+create or replace function public.get_bank_account(p_token uuid)
+returns text
+language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  s private.sessions := private.require_session(p_token);
+begin
+  return (select bank_account from private.event_secrets where event_id = s.event_id);
+end $$;

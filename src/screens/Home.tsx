@@ -4,6 +4,7 @@ import { PixelAvatar } from '../components/PixelAvatar'
 import { Badge, Card, PinPad, PlayerChip } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import type { Tab } from '../App'
+import { JoinSummary } from './Join'
 
 export function Home({ go }: { go: (t: Tab) => void }) {
   const userId = useStore((s) => s.session.userId)
@@ -108,6 +109,8 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
           </div>
         </div>
       </Card>
+
+      <JoinSummary />
 
       <Card title="다음 경기">
         {!matches.length && <p className="text-bark">아직 대진이 없어요. 운영자가 곧 편성합니다.</p>}

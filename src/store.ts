@@ -9,12 +9,14 @@ import type {
   MissionDef,
   MissionResult,
   Participant,
+  Rsvp,
 } from './types'
 import { DEFAULT_AWARDS, DEFAULT_MISSIONS } from './data/defaults'
 import { EVENT_SLUG, isConfigured, supabase } from './lib/supabase'
 import * as api from './lib/api'
-import { ApiError, type Flag } from './lib/api'
+import { ApiError, type EventPatch, type Flag } from './lib/api'
 import { generateSchedule } from './lib/schedule'
+import { isTennis } from './lib/join'
 
 type Status = 'unconfigured' | 'loading' | 'ready' | 'not_found' | 'error'
 
@@ -35,6 +37,8 @@ interface State {
   myVotes: Record<string, string>
   voteProgress: number
   awardTallies: AwardTally[]
+  /** 입금 계좌. 입장한 사람에게만 내려온다 */
+  bankAccount: string | null
 
   missions: MissionDef[]
   awards: AwardDef[]
@@ -56,8 +60,10 @@ interface Actions {
 
   setScore: (matchId: string, a: number | null, b: number | null) => Promise<boolean>
   castVote: (awardId: string, targetId: string) => Promise<boolean>
+  setMyRsvp: (patch: Partial<Rsvp>) => Promise<boolean>
 
-  updateEvent: (patch: { title?: string; event_date?: string; rounds?: number }) => Promise<boolean>
+  updateEvent: (patch: EventPatch) => Promise<boolean>
+  setPaid: (id: string, paid: boolean) => Promise<boolean>
   setFlag: (flag: Flag, value: boolean) => Promise<boolean>
   updateParticipant: (
     id: string,
@@ -206,6 +212,7 @@ export const useStore = create<State & Actions>()((set, get) => {
     myVotes: {},
     voteProgress: 0,
     awardTallies: [],
+    bankAccount: null,
     missions: DEFAULT_MISSIONS,
     awards: DEFAULT_AWARDS,
     userToken: localStorage.getItem(tokenKey('user')),
@@ -242,16 +249,18 @@ export const useStore = create<State & Actions>()((set, get) => {
     },
 
     refreshPrivate: async () => {
-      const { event, userToken } = get()
+      const { event, userToken, adminToken } = get()
       if (!event) return
-      const [myMissionId, myVotes, voteProgress, missionResults, awardTallies] = await Promise.all([
+      const anyToken = userToken ?? adminToken
+      const [myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount] = await Promise.all([
         userToken ? api.getMyMission(userToken) : Promise.resolve(null),
         userToken ? api.getMyVotes(userToken) : Promise.resolve({}),
         api.getVoteProgress(event.id),
         event.missionsRevealed ? api.getMissionResults(event.id) : Promise.resolve([]),
         event.awardsRevealed ? api.getAwardResults(event.id) : Promise.resolve([]),
+        anyToken ? api.getBankAccount(anyToken) : Promise.resolve(null),
       ])
-      set({ myMissionId, myVotes, voteProgress, missionResults, awardTallies })
+      set({ myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount })
     },
 
     showToast: (toast) => set({ toast }),
@@ -283,6 +292,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         }
         saveToken('admin', r.token)
         set({ adminToken: r.token, session: { ...get().session, isAdmin: true } })
+        await get().refreshPrivate()
         return null
       } catch (e) {
         return e instanceof Error ? e.message : String(e)
@@ -300,6 +310,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         session: { userId: null, isAdmin: false },
         myMissionId: null,
         myVotes: {},
+        bankAccount: null,
       })
     },
 
@@ -310,17 +321,37 @@ export const useStore = create<State & Actions>()((set, get) => {
         return api.setScore(t, matchId, a, b)
       }, refreshMatches),
 
-    castVote: (awardId, targetId) =>
+    castVote: async (awardId, targetId) => {
+      const t = get().userToken
+      if (!t) {
+        await fail(new ApiError('not_participant'))
+        return false
+      }
+      const prev = get().myVotes
+      // 낙관적 업데이트: 누르자마자 선택 표시
+      set({ myVotes: { ...prev, [awardId]: targetId } })
+      try {
+        await api.castVote(t, awardId, targetId)
+      } catch (e) {
+        // 저장에 실패했으면 화면의 선택을 되돌린다
+        set({ myVotes: prev })
+        await fail(e)
+        return false
+      }
+      await get().refreshPrivate().catch(fail)
+      return true
+    },
+
+    setMyRsvp: (patch) =>
       guard(() => {
         const t = get().userToken
         if (!t) throw new ApiError('not_participant')
-        // 낙관적 업데이트: 누르자마자 선택 표시
-        set({ myVotes: { ...get().myVotes, [awardId]: targetId } })
-        return api.castVote(t, awardId, targetId)
-      }, get().refreshPrivate),
+        return api.setMyRsvp(t, patch)
+      }, refreshParticipants),
 
     updateEvent: (patch) => guard(() => api.admin.updateEvent(adminToken(), patch), refreshEvent),
     setFlag: (flag, value) => guard(() => api.admin.setFlag(adminToken(), flag, value), refreshEvent),
+    setPaid: (id, paid) => guard(() => api.admin.setPaid(adminToken(), id, paid), refreshParticipants),
     updateParticipant: (id, patch) =>
       guard(() => api.admin.updateParticipant(adminToken(), id, patch), refreshParticipants),
     resetPin: (id) => guard(() => api.admin.resetPin(adminToken(), id), refreshParticipants),
@@ -334,7 +365,10 @@ export const useStore = create<State & Actions>()((set, get) => {
     autoSchedule: () =>
       guard(async () => {
         const { participants, event } = get()
-        const r = generateSchedule(participants, event!.rounds)
+        // 테니스 참석을 누른 사람만 대진에 넣는다
+        const players = participants.filter(isTennis)
+        if (players.length < 4) throw new Error(`테니스 참석자가 ${players.length}명이에요. 4명 이상 필요해요.`)
+        const r = generateSchedule(players, event!.rounds)
         if (r.error) throw new Error(r.error)
         await api.admin.replaceSchedule(adminToken(), r.matches)
       }, refreshMatches),

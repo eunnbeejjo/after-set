@@ -10,6 +10,22 @@ export interface Participant {
   /** 선물 번호 (포장지에 붙인 번호) */
   giftNo: number | null
   hasPin: boolean
+  rsvp: Rsvp
+  /** 운영자가 입금을 확인했는지. false 면 입장 준비 화면만 보인다. */
+  paid: boolean
+}
+
+/** offer: 차량 제공 가능, want: 카풀 원함, none: 따로 이동 */
+export type CarOption = 'offer' | 'want' | 'none'
+
+/** 참가 응답. null = 아직 응답 안 함 */
+export interface Rsvp {
+  /** true 인 사람만 자동 대진에 들어간다 */
+  tennis: boolean | null
+  party: boolean | null
+  /** 단톡방 입장 (사진 공유) */
+  chat: boolean | null
+  car: CarOption | null
 }
 
 export type MatchKind = 'mixed' | 'mens'
@@ -39,6 +55,10 @@ export interface EventInfo {
   votingOpen: boolean
   awardsRevealed: boolean
   adminPinChanged: boolean
+  place: string
+  timeText: string
+  courtFee: number
+  ballFee: number
   rev: number
 }
 

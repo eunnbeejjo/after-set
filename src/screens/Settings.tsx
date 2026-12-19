@@ -4,6 +4,8 @@ import { AdminGate, Card, CommitInput } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import { PixelAvatar } from '../components/PixelAvatar'
 import { LOOKS } from '../components/looks'
+import { CAR_LABEL, feeSummary, won } from '../lib/join'
+import type { Participant } from '../types'
 
 export function Settings() {
   return (
@@ -21,6 +23,7 @@ function AdminSettings() {
   const resetPin = useStore((s) => s.resetPin)
   const setAdminPin = useStore((s) => s.setAdminPin)
   const resetEvent = useStore((s) => s.resetEvent)
+  const bankAccount = useStore((s) => s.bankAccount)
   const [newPin, setNewPin] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, run] = useBusy()
@@ -48,10 +51,57 @@ function AdminSettings() {
             onChange={(e) => e.target.value && updateEvent({ event_date: e.target.value })}
           />
         </label>
+        <label className={field}>
+          시간
+          <CommitInput
+            value={event.timeText}
+            maxLength={40}
+            placeholder="14:00 ~ 17:00"
+            onCommit={(v) => updateEvent({ time_text: v.trim() })}
+          />
+        </label>
+        <label className={field}>
+          장소
+          <CommitInput
+            value={event.place}
+            maxLength={60}
+            placeholder="플렉스 테니스"
+            onCommit={(v) => updateEvent({ place: v.trim() })}
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className={field}>
+            코트비 (원)
+            <CommitInput
+              inputMode="numeric"
+              value={String(event.courtFee)}
+              onCommit={(v) => updateEvent({ court_fee: toWon(v) })}
+            />
+          </label>
+          <label className={field}>
+            캔볼 (원)
+            <CommitInput
+              inputMode="numeric"
+              value={String(event.ballFee)}
+              onCommit={(v) => updateEvent({ ball_fee: toWon(v) })}
+            />
+          </label>
+        </div>
+        <label className={field}>
+          입금 계좌 (입장한 사람에게만 보여요)
+          <CommitInput
+            value={bankAccount ?? ''}
+            maxLength={80}
+            placeholder="OO은행 000-0000-0000 홍길동"
+            onCommit={(v) => updateEvent({ bank_account: v.trim() })}
+          />
+        </label>
         <p className="text-xs text-bark">
           이벤트 주소(slug): <code>{event.slug}</code>
         </p>
       </Card>
+
+      <Attendance />
 
       <Card title="참가자">
         <ul className="flex flex-col gap-2">
@@ -136,5 +186,73 @@ function AdminSettings() {
       </Card>
       {msg && <p className="text-center text-pine">{msg}</p>}
     </>
+  )
+}
+
+const toWon = (v: string) => Math.max(0, Number(v.replace(/\D/g, '')) || 0)
+
+const yn = (v: boolean | null, yes = 'O', no = 'X') => (v === null ? '?' : v ? yes : no)
+
+/** 참석 응답 + 입금 확인 현황 */
+function Attendance() {
+  const event = useEvent()
+  const participants = useStore((s) => s.participants)
+  const setPaid = useStore((s) => s.setPaid)
+  const [busy, run] = useBusy()
+  const fee = feeSummary(event, participants)
+  const paid = participants.filter((p) => p.paid).length
+  const count = (f: (p: Participant) => boolean) => participants.filter(f).length
+  const cell = 'border-b-2 border-dotted border-cream-2 px-1 py-1.5 text-center'
+
+  return (
+    <Card title="참석·입금 현황" right={<span className="text-sm">입금 {paid}/{participants.length}</span>}>
+      <p className="text-xs text-bark">
+        인당 {won(fee.perPerson)} · 테니스 {count((p) => p.rsvp.tennis === true)} · 파티{' '}
+        {count((p) => p.rsvp.party === true)} · 단톡 {count((p) => p.rsvp.chat === true)} · 차량 제공{' '}
+        {count((p) => p.rsvp.car === 'offer')} · 카풀 희망 {count((p) => p.rsvp.car === 'want')}
+      </p>
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr className="text-xs text-bark">
+            {['이름', '🎾', '🍻', '💬', '🚗', '입금'].map((h) => (
+              <th key={h} className={cell}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {participants.map((p) => (
+            <tr key={p.id}>
+              <td className={`${cell} text-left!`}>
+                <span className="flex items-center gap-1">
+                  <PixelAvatar gender={p.gender} look={p.look} size={20} />
+                  {p.name}
+                </span>
+              </td>
+              <td className={cell}>{yn(p.rsvp.tennis)}</td>
+              <td className={cell}>{yn(p.rsvp.party)}</td>
+              <td className={cell}>{yn(p.rsvp.chat)}</td>
+              <td className={`${cell} text-[11px]`}>{p.rsvp.car ? CAR_LABEL[p.rsvp.car] : '?'}</td>
+              <td className={cell}>
+                <button
+                  className={`btn btn-sm min-h-8! px-2! ${p.paid ? '' : 'btn-ghost'}`}
+                  disabled={busy}
+                  onClick={() =>
+                    (p.paid ? confirm(`${p.name}의 입금 확인을 취소할까요? 다시 입장 준비 화면만 보여요.`) : true) &&
+                    run(() => setPaid(p.id, !p.paid))
+                  }
+                >
+                  {p.paid ? '✔ 확인' : '확인'}
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-bark">
+        입금을 확인하면 그 사람 폰에서 바로 모든 메뉴가 열려요. ?는 아직 응답 안 함.
+      </p>
+    </Card>
   )
 }
