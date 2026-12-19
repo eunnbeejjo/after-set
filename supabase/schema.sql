@@ -45,7 +45,7 @@ create table public.participants (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events on delete cascade,
   sort int not null default 0,
-  name text not null check (char_length(name) between 1 and 20),
+  name text not null check (char_length(name) between 1 and 5),
   gender text not null check (gender in ('M', 'F')),
   look int not null default 0 check (look between 0 and 31),
   gift_no int,

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useEvent, useStore } from '../store'
 import { Card } from '../components/ui'
 import { useBusy } from '../components/useBusy'
-import { bankCopyText, CAR_LABEL, feeSummary, formatDate, parseBank, won } from '../lib/join'
+import { bankCopyText, CAR_LABEL, feeSummary, formatDate, parseBank, rsvpComplete, won } from '../lib/join'
 import type { CarOption, Rsvp } from '../types'
 
 /** 입금 확인 전 참가자가 보는 화면: 안내 + 응답 + 정산 */
@@ -23,25 +23,36 @@ export function Prep() {
   )
 }
 
-/** 입금 확인 후 홈 화면 맨 아래: 접어두고 필요할 때 펼쳐서 응답 수정 */
+/**
+ * 입금 확인 후 홈 화면: 평소엔 접어두고 필요할 때 펼쳐서 응답 수정.
+ * 필수 응답을 다 고르기 전에는 접을 수 없게 계속 펼쳐 둔다.
+ */
 export function JoinSummary() {
   const [open, setOpen] = useState(false)
   const me = useStore((s) => s.participants.find((p) => p.id === s.session.userId))
   if (!me) return null
   const r = me.rsvp
-  const yn = (v: boolean | null) => (v === null ? '?' : v ? 'O' : 'X')
+  const incomplete = !rsvpComplete(me)
+  const shown = open || incomplete
+  const yn = (v: boolean | null) =>
+    v === null ? <span className="text-bark">?</span> : v ? <b className="text-pine">✔</b> : <b className="text-santa">✕</b>
   return (
     <>
       <button
-        className="flex items-center justify-between gap-2 border-3 border-ink bg-cream-2 px-3 py-2 text-left text-[13px] shadow-px"
-        onClick={() => setOpen(!open)}
+        className={`flex items-center justify-between gap-2 border-3 border-ink px-3 py-2 text-left text-[13px] shadow-px ${
+          incomplete ? 'bg-gold-light' : 'bg-cream-2'
+        }`}
+        onClick={() => !incomplete && setOpen(!open)}
+        aria-expanded={shown}
       >
         <span>
           📋 🎾{yn(r.tennis)} 🍻{yn(r.party)} 💬{yn(r.chat)} 🚗{r.car ? CAR_LABEL[r.car] : '?'}
         </span>
-        <span className="shrink-0 text-bark">{open ? '접기 ▲' : '일정·정산·수정 ▼'}</span>
+        <span className={`shrink-0 ${incomplete ? 'text-santa' : 'text-bark'}`}>
+          {incomplete ? '응답을 모두 골라주세요' : shown ? '접기 ▲' : '일정·정산·수정 ▼'}
+        </span>
       </button>
-      {open && (
+      {shown && (
         <>
           <EventInfoCard />
           <RsvpCard />
@@ -145,7 +156,7 @@ function RsvpCard() {
 
   return (
     <Card title="🙋 참석 응답" right={<span className="text-xs text-bark">언제든 바꿀 수 있어요</span>}>
-      <Question label="🎾 테니스 참석" hint={locked ? '대진이 확정되어 바꿀 수 없어요' : '참석을 눌러야 대진에 들어가요'}>
+      <Question missing={r.tennis === null} label="🎾 테니스 참석" hint={locked ? '대진이 확정되어 바꿀 수 없어요' : '참석을 눌러야 대진에 들어가요'}>
         <Choice on={r.tennis === true} disabled={busy || locked} onClick={() => save({ tennis: true })}>
           참석
         </Choice>
@@ -153,7 +164,7 @@ function RsvpCard() {
           불참
         </Choice>
       </Question>
-      <Question label="🍻 애프터파티 참석">
+      <Question missing={r.party === null} label="🍻 애프터파티 참석">
         <Choice on={r.party === true} disabled={busy} onClick={() => save({ party: true })}>
           참석
         </Choice>
@@ -161,7 +172,7 @@ function RsvpCard() {
           불참
         </Choice>
       </Question>
-      <Question label="💬 단톡방 입장" hint="사진 공유용">
+      <Question missing={r.chat === null} label="💬 단톡방 입장" hint="사진 공유용">
         <Choice on={r.chat === true} disabled={busy} onClick={() => save({ chat: true })}>
           들어갈게요
         </Choice>
@@ -169,7 +180,7 @@ function RsvpCard() {
           괜찮아요
         </Choice>
       </Question>
-      <Question label="🚗 이동">
+      <Question missing={r.car === null} label="🚗 이동">
         {(Object.keys(CAR_LABEL) as CarOption[]).map((c) => (
           <Choice key={c} on={r.car === c} disabled={busy} onClick={() => save({ car: c })}>
             {CAR_LABEL[c]}
@@ -180,11 +191,23 @@ function RsvpCard() {
   )
 }
 
-function Question({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Question({
+  label,
+  hint,
+  missing,
+  children,
+}: {
+  label: string
+  hint?: string
+  /** 아직 안 고른 필수 항목이면 표시 */
+  missing?: boolean
+  children: ReactNode
+}) {
   return (
     <div className="flex flex-col gap-1.5 border-b-2 border-dotted border-cream-2 pb-2.5 last:border-b-0 last:pb-0">
       <p className="text-sm">
-        {label} {hint && <span className="text-xs text-bark">· {hint}</span>}
+        {label} {missing && <b className="text-xs text-santa">필수</b>}{' '}
+        {hint && <span className="text-xs text-bark">· {hint}</span>}
       </p>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>

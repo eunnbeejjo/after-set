@@ -23,6 +23,7 @@ const ERRORS: Record<string, string> = {
   bad_pin: 'PIN은 숫자 4자리예요.',
   not_found: '대상을 찾을 수 없어요.',
   not_paid: '입금 확인 후에 할 수 있어요.',
+  participants_name_check: '닉네임은 1~5자예요.',
 }
 
 export class ApiError extends Error {

@@ -5,6 +5,8 @@ import { Badge, Card, PinPad, PlayerChip } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import type { Tab } from '../App'
 import { JoinSummary } from './Join'
+import { useNow } from '../components/useNow'
+import { MISSION_OPEN_AT } from '../data/defaults'
 
 export function Home({ go }: { go: (t: Tab) => void }) {
   const userId = useStore((s) => s.session.userId)
@@ -93,6 +95,7 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
   const me = useStore((s) => s.participants.find((p) => p.id === userId))!
   const matches = useStore((s) => s.matches)
   const assignment = useStore((s) => s.myMissionId)
+  const missionOpened = useNow() >= MISSION_OPEN_AT
   const votingOpen = useStore((s) => s.event!.votingOpen)
   const myVotes = useStore((s) => Object.keys(s.myVotes).length)
   const voteAwards = useStore((s) => s.awards.filter((a) => a.type === 'vote').length)
@@ -145,7 +148,7 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
         <MenuButton
           icon="🤫"
           label="비밀 미션"
-          sub={assignment ? '배정 완료' : '배정 전'}
+          sub={!assignment ? '배정 전' : missionOpened ? '확인 가능!' : '26일 13시 오픈'}
           onClick={() => go('mission')}
         />
         <MenuButton icon="🏆" label="랭킹" green onClick={() => go('ranking')} />

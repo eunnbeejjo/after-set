@@ -3,6 +3,8 @@ import { useEvent, useStore } from '../store'
 import { AdminGate, Card, Empty } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import { PixelAvatar } from '../components/PixelAvatar'
+import { useNow } from '../components/useNow'
+import { MISSION_OPEN_AT, MISSION_OPEN_LABEL } from '../data/defaults'
 
 export function Mission() {
   const event = useEvent()
@@ -18,6 +20,8 @@ export function Mission() {
   const [peek, setPeek] = useState(false)
   const [busy, run] = useBusy()
 
+  const now = useNow(1000)
+  const opened = now >= MISSION_OPEN_AT
   const revealedAll = event.missionsRevealed
   const myMission = missions.find((m) => m.id === myMissionId)
   const successCount = results.filter((a) => a.success).length
@@ -57,7 +61,15 @@ export function Mission() {
         <>
           {!userId && <Empty>홈에서 입장하면 내 미션을 볼 수 있어요</Empty>}
           {userId && !myMission && <Empty>아직 미션 배정 전이에요</Empty>}
-          {userId && myMission && (
+          {userId && myMission && !opened && (
+            <div className="flex min-h-55 flex-col items-center justify-center gap-2 border-3 border-ink bg-pine p-5 text-center text-cream shadow-px-xl">
+              <span className="text-[44px]">🔒</span>
+              <b>미션이 도착했어요!</b>
+              <span className="text-sm">{MISSION_OPEN_LABEL}부터 열어볼 수 있어요</span>
+              <span className="font-title text-lg text-gold">{countdown(MISSION_OPEN_AT - now)}</span>
+            </div>
+          )}
+          {userId && myMission && opened && (
             <button
               className={`flex min-h-55 flex-col items-center justify-center gap-2.5 border-3 border-ink p-5 text-center text-cream shadow-px-xl ${
                 peek ? 'animate-flip bg-santa' : 'bg-pine'
@@ -136,4 +148,16 @@ export function Mission() {
       )}
     </>
   )
+}
+
+/** 남은 시간: "3일 4시간 남음" / "12분 30초 남음" */
+function countdown(ms: number) {
+  const sec = Math.max(0, Math.floor(ms / 1000))
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  if (d > 0) return `${d}일 ${h}시간 남음`
+  if (h > 0) return `${h}시간 ${m}분 남음`
+  return `${m}분 ${s}초 남음`
 }

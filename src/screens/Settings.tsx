@@ -135,8 +135,9 @@ function AdminSettings() {
                 <PixelAvatar gender={p.gender} look={p.look} size={40} />
               </button>
               <CommitInput
-                className="flex-1"
-                maxLength={20}
+                className="min-w-0 flex-1"
+                maxLength={5}
+                placeholder="최대 5자"
                 value={p.name}
                 onCommit={(v) => v.trim() && updateParticipant(p.id, { name: v.trim() })}
               />
@@ -158,7 +159,7 @@ function AdminSettings() {
           ))}
         </ul>
         <p className="text-xs text-bark">
-          아바타를 누르면 색이 바뀌어요. 성별을 바꾸면 대진을 다시 편성하세요. PIN을 초기화하면 그 사람은 다음 입장 때 새 PIN을 정해요.
+          닉네임은 최대 5자예요. 아바타를 누르면 색이 바뀌어요. 성별을 바꾸면 대진을 다시 편성하세요. PIN을 초기화하면 그 사람은 다음 입장 때 새 PIN을 정해요.
         </p>
       </Card>
 
@@ -212,7 +213,8 @@ function AdminSettings() {
 
 const toWon = (v: string) => Math.max(0, Number(v.replace(/\D/g, '')) || 0)
 
-const yn = (v: boolean | null, yes = 'O', no = 'X') => (v === null ? '?' : v ? yes : no)
+const yn = (v: boolean | null) =>
+  v === null ? <span className="text-bark">?</span> : v ? <b className="text-pine">✔</b> : <b className="text-santa">✕</b>
 
 /** 참석 응답 + 입금 확인 현황 */
 function Attendance() {

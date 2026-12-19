@@ -3,6 +3,10 @@ import type { CarOption, EventInfo, Participant } from '../types'
 /** 테니스 참석을 누른 사람만 대진·랭킹에 들어간다 */
 export const isTennis = (p: Participant) => p.rsvp.tennis === true
 
+/** 참석 응답 4개를 모두 골랐는지 (모두 필수) */
+export const rsvpComplete = (p: Participant) =>
+  p.rsvp.tennis !== null && p.rsvp.party !== null && p.rsvp.chat !== null && p.rsvp.car !== null
+
 export const CAR_LABEL: Record<CarOption, string> = {
   offer: '차량 제공 가능',
   want: '카풀 원해요',
