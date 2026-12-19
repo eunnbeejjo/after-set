@@ -85,8 +85,11 @@ function Main() {
   const connected = useStore((s) => s.connected)
   const me = useStore((s) => s.participants.find((p) => p.id === s.session.userId))
   const logout = useStore((s) => s.logout)
-  // 입금 확인 전 참가자는 입장 준비 화면만 (설정 탭의 운영자 로그인은 열어둔다)
-  const gated = !!me && !me.paid && !session.isAdmin
+  // 캐릭터를 고르기 전에는 캐릭터 선택 화면만, 입금 확인 전에는 입장 준비 화면만.
+  // 운영자는 통과하고, 설정 탭(운영자 로그인)은 항상 열어둔다.
+  const needLogin = !me && !session.isAdmin
+  const unpaid = !!me && !me.paid && !session.isAdmin
+  const gated = needLogin || unpaid
 
   const go = (t: Tab) => {
     setTab(t)
@@ -125,7 +128,8 @@ function Main() {
       </header>
 
       <main className="relative z-1 flex flex-col gap-3.5 p-3.5">
-        {gated && tab !== 'settings' && <Prep />}
+        {needLogin && tab !== 'settings' && <Home go={go} />}
+        {unpaid && tab !== 'settings' && <Prep />}
         {!gated && tab === 'home' && <Home go={go} />}
         {!gated && tab === 'match' && <Matches />}
         {!gated && tab === 'ranking' && <Ranking />}
