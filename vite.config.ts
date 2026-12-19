@@ -15,7 +15,7 @@ function ogAbsoluteUrl(mode: string): Plugin {
     transformIndexHtml(html) {
       if (!site) return html
       return html
-        .replace('content="/og.jpg"', `content="${site}/og.jpg"`)
+        .replace(/content="\/og\.jpg/, `content="${site}/og.jpg`)
         .replace('<meta property="og:type"', `<meta property="og:url" content="${site}/" />\n    <meta property="og:type"`)
     },
   }
