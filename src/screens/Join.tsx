@@ -123,7 +123,7 @@ function FeeCard() {
       </p>
       <p className="flex items-baseline justify-between">
         <span className="text-sm text-bark">
-          인당 ({fee.n}명{fee.byAnswers ? '' : ', 전원 기준'})
+          인당 ({fee.n}명)
         </span>
         <b className="font-title text-xl text-santa">{won(fee.perPerson)}</b>
       </p>

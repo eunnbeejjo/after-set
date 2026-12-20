@@ -22,15 +22,14 @@ export function formatDate(iso: string) {
 }
 
 /**
- * 테니스 정산: (코트비 + 캔볼) ÷ 테니스 참석자 수, 100원 단위 올림.
- * 아직 아무도 응답하지 않았으면 전체 인원으로 나눈다.
+ * 테니스 정산: (코트비 + 캔볼) ÷ 전체 인원, 100원 단위 올림.
+ * 참석 응답과 상관없이 항상 전원(6명)으로 나눈다.
  */
 export function feeSummary(event: EventInfo, participants: Participant[]) {
   const total = event.courtFee + event.ballFee
-  const tennis = participants.filter(isTennis).length
-  const n = tennis || participants.length
+  const n = participants.length
   const perPerson = n ? Math.ceil(total / n / 100) * 100 : 0
-  return { total, n, perPerson, byAnswers: tennis > 0 }
+  return { total, n, perPerson }
 }
 
 /** 입금 계좌. DB 에는 bank_account 한 칸에 JSON 으로 저장한다 */
