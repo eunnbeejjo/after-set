@@ -298,6 +298,8 @@ export const useStore = create<State & Actions>()((set, get) => {
         }
         saveToken('user', r.token)
         set({ userToken: r.token, session: { ...get().session, userId: participantId } })
+        // 로그인도 방문 1회로 센다 (30분 쓰로틀은 서버에서. 실패해도 무시)
+        void api.touchVisit(r.token).catch(() => {})
         await Promise.all([refreshParticipants(), get().refreshPrivate()])
         return null
       } catch (e) {
