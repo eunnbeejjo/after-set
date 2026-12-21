@@ -5,6 +5,7 @@ import { Badge, Card, PinPad, PlayerChip } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import type { Tab } from '../App'
 import { JoinSummary } from './Join'
+import { ConfirmNotice, DueNotice, ReceiptsButton } from './Receipts'
 import { useNow } from '../components/useNow'
 import { MISSION_OPEN_AT } from '../data/defaults'
 
@@ -115,6 +116,9 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
         </div>
       </Card>
 
+      <ConfirmNotice />
+      <DueNotice />
+
       <JoinSummary />
 
       <Card title="다음 경기">
@@ -160,6 +164,8 @@ function Dashboard({ userId, go }: { userId: string; go: (t: Tab) => void }) {
           onClick={() => go('awards')}
         />
       </div>
+
+      <ReceiptsButton className="btn btn-ghost btn-sm" />
     </>
   )
 }

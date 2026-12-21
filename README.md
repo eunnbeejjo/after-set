@@ -13,6 +13,7 @@
 6. 앱 실행 → 설정 탭 → 운영자 PIN `0000`으로 로그인 → **운영자 PIN 변경**, 참가자 이름 수정, 입금 계좌 입력.
 
 이미 `schema.sql`을 실행한 DB라면 [`supabase/migrations/002_rsvp.sql`](supabase/migrations/002_rsvp.sql)만 SQL Editor에서 한 번 실행하세요 (참석 응답·입금 확인·정산 안내 추가, 기존 데이터 유지).
+결제 증빙(영수증 사진) 기능은 [`004_receipts.sql`](supabase/migrations/004_receipts.sql) → [`005_receipt_shares.sql`](supabase/migrations/005_receipt_shares.sql)(영수증별 입금자 확인) → [`006_receipts_by_anyone.sql`](supabase/migrations/006_receipts_by_anyone.sql)(누구나 올리기·영수증별 계좌) → [`007_share_confirm.sql`](supabase/migrations/007_share_confirm.sql)(입금했어요 → 받은 사람 확인 2단계) 순서로 한 번씩 실행하면 켜집니다. 사진은 폰에서 압축해 비공개 테이블에 저장되고, 입장한 사람만 RPC로 볼 수 있어요.
 
 ## 실행
 

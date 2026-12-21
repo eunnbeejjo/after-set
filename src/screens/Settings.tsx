@@ -6,6 +6,7 @@ import { PixelAvatar } from '../components/PixelAvatar'
 import { LOOKS } from '../components/looks'
 import { CAR_LABEL, feeSummary, parseBank, serializeBank, won, type BankAccount } from '../lib/join'
 import type { Participant } from '../types'
+import { ConfirmNotice, ReceiptsButton } from './Receipts'
 
 export function Settings() {
   return (
@@ -23,6 +24,7 @@ function AdminSettings() {
   const resetPin = useStore((s) => s.resetPin)
   const setAdminPin = useStore((s) => s.setAdminPin)
   const resetEvent = useStore((s) => s.resetEvent)
+  const receiptCount = useStore((s) => s.receipts.length)
   const bank = parseBank(useStore((s) => s.bankAccount))
   const saveBank = (patch: Partial<BankAccount>) =>
     updateEvent({ bank_account: serializeBank({ ...bank, ...patch }) })
@@ -123,6 +125,17 @@ function AdminSettings() {
       </Card>
 
       <Attendance />
+
+      <ConfirmNotice />
+
+      <Card title="🧾 결제 증빙">
+        <p className="text-xs text-bark">
+          참가자 누구나 결제한 영수증과 받을 계좌를 올릴 수 있어요. 각자 "입금했어요"를 누르면 올린 사람이 통장을 보고 확인해요. 운영자는 모든 영수증을 고칠 수 있어요.
+        </p>
+        <ReceiptsButton className="btn self-start">
+          영수증 관리 ({receiptCount}장)
+        </ReceiptsButton>
+      </Card>
 
       <Card title="참가자">
         <ul className="flex flex-col gap-2">

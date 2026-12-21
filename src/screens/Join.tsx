@@ -4,6 +4,8 @@ import { Card } from '../components/ui'
 import { useBusy } from '../components/useBusy'
 import { bankCopyText, CAR_LABEL, feeSummary, formatDate, parseBank, rsvpComplete, won } from '../lib/join'
 import type { CarOption, Rsvp } from '../types'
+import { ConfirmNotice, DueNotice, ReceiptsButton } from './Receipts'
+import { copyToClipboard } from '../lib/clipboard'
 
 /** 입금 확인 전 참가자가 보는 화면: 안내 + 응답 + 정산 */
 export function Prep() {
@@ -16,6 +18,8 @@ export function Prep() {
         </p>
         <p className="animate-blink text-sm text-santa">⏳ 입금 확인 대기 중</p>
       </Card>
+      <ConfirmNotice />
+      <DueNotice />
       <EventInfoCard />
       <RsvpCard />
       <FeeCard />
@@ -141,6 +145,7 @@ function FeeCard() {
         <p className="text-xs text-bark">입금 계좌는 운영자가 곧 등록해요.</p>
       )}
       {copied === 'fail' && <p className="text-xs text-santa">복사가 막혀 있어요. 계좌번호를 길게 눌러 복사해주세요.</p>}
+      <ReceiptsButton className="btn btn-ghost btn-sm self-start" />
     </Card>
   )
 }
@@ -231,36 +236,4 @@ function Choice({
       {children}
     </button>
   )
-}
-
-/**
- * 클립보드 복사. navigator.clipboard 는 https·localhost 에서만 되고 일부 인앱 브라우저(카톡 등)는 막으므로
- * 실패하면 숨긴 textarea + execCommand('copy') 로 한 번 더 시도한다.
- */
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-  } catch {
-    /* 아래 방식으로 재시도 */
-  }
-  const ta = document.createElement('textarea')
-  ta.value = text
-  ta.setAttribute('readonly', '')
-  ta.style.position = 'fixed'
-  ta.style.top = '0'
-  ta.style.opacity = '0'
-  document.body.appendChild(ta)
-  ta.select()
-  ta.setSelectionRange(0, text.length) // iOS
-  let ok: boolean
-  try {
-    ok = document.execCommand('copy')
-  } catch {
-    ok = false
-  }
-  document.body.removeChild(ta)
-  return ok
 }

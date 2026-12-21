@@ -95,3 +95,30 @@ export interface AwardTally {
   targetId: string
   votes: number
 }
+
+/** 결제 증빙(영수증). 이미지는 따로 불러온다 */
+export interface Receipt {
+  id: string
+  title: string
+  amount: number
+  /** YYYY-MM-DD, 없으면 null */
+  paidOn: string | null
+  memo: string
+  hasImage: boolean
+  /** 이미지 캐시 키로 쓴다 */
+  updatedAt: string
+  /** 나눠 낼 사람(대상자)과 입금 여부. 참가자 순서대로 */
+  shares: ReceiptShare[]
+  /** 올린 사람(결제한 사람). 운영자가 올렸으면 null */
+  ownerId: string | null
+  /** 받을 계좌 (BankAccount JSON). 비어 있으면 모임 계좌로 */
+  bankAccount: string
+}
+
+/** none: 아직 / sent: 본인이 입금했다고 표시(확인 대기) / confirmed: 받은 사람이 확인 */
+export type ShareStatus = 'none' | 'sent' | 'confirmed'
+
+export interface ReceiptShare {
+  participantId: string
+  status: ShareStatus
+}

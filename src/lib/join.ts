@@ -56,3 +56,6 @@ export const serializeBank = (b: BankAccount) => (b.bank || b.number || b.holder
 
 /** 복사용: "은행 계좌번호" (예금주는 송금 앱이 알아서 보여주므로 뺀다) */
 export const bankCopyText = (b: BankAccount) => [b.bank, b.number].filter(Boolean).join(' ')
+
+/** 영수증 1인 몫: 금액 ÷ 대상자 수, 100원 단위 올림 */
+export const shareOf = (amount: number, n: number) => (n ? Math.ceil(amount / n / 100) * 100 : 0)

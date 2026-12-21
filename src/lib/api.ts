@@ -4,7 +4,7 @@
  * - 모든 변경과 비밀 데이터 조회는 schema.sql 의 RPC 함수를 통한다.
  */
 import { supabase } from './supabase'
-import type { AwardTally, CarOption, EventInfo, GiftSlot, Match, MissionResult, Participant, Rsvp } from '../types'
+import type { AwardTally, CarOption, EventInfo, GiftSlot, Match, MissionResult, Participant, Receipt, Rsvp, ShareStatus } from '../types'
 
 const ERRORS: Record<string, string> = {
   invalid_session: '입장 정보가 만료됐어요. 다시 입장해주세요.',
@@ -24,6 +24,15 @@ const ERRORS: Record<string, string> = {
   not_found: '대상을 찾을 수 없어요.',
   not_paid: '입금 확인 후에 할 수 있어요.',
   participants_name_check: '닉네임은 1~5자예요.',
+  receipts_title_check: '항목 이름은 1~40자예요.',
+  receipts_memo_check: '메모는 200자까지예요.',
+  receipts_image_check: '사진이 너무 커요. 다른 사진으로 해주세요.',
+  receipts_amount_check: '금액을 확인해주세요.',
+  receipts_bank_account_check: '계좌 정보가 너무 길어요.',
+  not_owner: '영수증을 올린 사람이나 운영자만 할 수 있어요.',
+  not_share: '이 영수증을 나눠 낼 사람이 아니에요.',
+  already_confirmed: '받은 사람이 이미 입금을 확인했어요.',
+  bad_status: '입금 상태 값이 올바르지 않아요.',
 }
 
 export class ApiError extends Error {
@@ -224,6 +233,74 @@ export const castVote = (token: string, awardId: string, targetId: string) =>
 export const setMyRsvp = (token: string, patch: Partial<Rsvp>) =>
   rpc<void>('set_my_rsvp', { p_token: token, p_patch: patch })
 export const getBankAccount = (token: string) => rpc<string | null>('get_bank_account', { p_token: token })
+
+// ---------- 결제 증빙 ----------
+interface ReceiptRow {
+  id: string
+  title: string
+  amount: number
+  paid_on: string | null
+  memo: string
+  has_image: boolean
+  updated_at: string
+  /** 005 마이그레이션 전이면 없음 */
+  shares?: { participant_id: string; status?: ShareStatus; paid?: boolean }[]
+  owner_id?: string | null
+  bank_account?: string
+}
+export async function getReceipts(token: string): Promise<Receipt[]> {
+  const rows = await rpc<ReceiptRow[]>('get_receipts', { p_token: token })
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    amount: r.amount,
+    paidOn: r.paid_on,
+    memo: r.memo ?? '',
+    hasImage: r.has_image,
+    updatedAt: r.updated_at,
+    // 007 전 DB 는 paid(boolean) 로 내려온다
+    shares: (r.shares ?? []).map((x) => ({
+      participantId: x.participant_id,
+      status: x.status ?? (x.paid ? 'confirmed' : 'none'),
+    })),
+    ownerId: r.owner_id ?? null,
+    bankAccount: r.bank_account ?? '',
+  }))
+}
+export const getReceiptImage = (token: string, id: string) =>
+  rpc<string | null>('get_receipt_image', { p_token: token, p_id: id })
+
+export interface ReceiptInput {
+  title: string
+  amount: number
+  paid_on: string | null
+  memo: string
+  image: string | null
+  bank_account: string
+}
+
+// 입장한 사람 누구나 올리고, 올린 사람·운영자가 고친다. 권한은 서버가 확인한다.
+export const addReceipt = (t: string, r: ReceiptInput) =>
+  rpc<string>('add_receipt', {
+    p_token: t,
+    p_title: r.title,
+    p_amount: r.amount,
+    p_paid_on: r.paid_on,
+    p_memo: r.memo,
+    p_image: r.image,
+    p_bank: r.bank_account,
+  })
+export const updateReceipt = (t: string, id: string, patch: Partial<ReceiptInput>) =>
+  rpc<void>('update_receipt', { p_token: t, p_id: id, p_patch: patch })
+export const deleteReceipt = (t: string, id: string) => rpc<void>('delete_receipt', { p_token: t, p_id: id })
+export const setReceiptShare = (t: string, receiptId: string, participantId: string, included: boolean, status: ShareStatus) =>
+  rpc<void>('set_receipt_share', {
+    p_token: t,
+    p_receipt: receiptId,
+    p_participant: participantId,
+    p_included: included,
+    p_status: status,
+  })
 
 // ---------- 운영자 ----------
 export type Flag = 'schedule_locked' | 'missions_revealed' | 'voting_open' | 'awards_revealed'

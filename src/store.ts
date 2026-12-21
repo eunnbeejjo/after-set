@@ -9,12 +9,14 @@ import type {
   MissionDef,
   MissionResult,
   Participant,
+  Receipt,
   Rsvp,
+  ShareStatus,
 } from './types'
 import { DEFAULT_AWARDS, DEFAULT_MISSIONS } from './data/defaults'
 import { EVENT_SLUG, isConfigured, supabase } from './lib/supabase'
 import * as api from './lib/api'
-import { ApiError, type EventPatch, type Flag } from './lib/api'
+import { ApiError, type EventPatch, type Flag, type ReceiptInput } from './lib/api'
 import { generateSchedule } from './lib/schedule'
 import { isTennis } from './lib/join'
 
@@ -39,6 +41,8 @@ interface State {
   awardTallies: AwardTally[]
   /** 입금 계좌. 입장한 사람에게만 내려온다 */
   bankAccount: string | null
+  /** 결제 증빙 목록 (이미지 제외). 입장한 사람에게만 내려온다 */
+  receipts: Receipt[]
 
   missions: MissionDef[]
   awards: AwardDef[]
@@ -79,6 +83,11 @@ interface Actions {
   resetGifts: () => Promise<boolean>
   assignMissions: () => Promise<boolean>
   setMissionSuccess: (participantId: string, success: boolean | null) => Promise<boolean>
+  addReceipt: (r: ReceiptInput) => Promise<boolean>
+  updateReceipt: (id: string, patch: Partial<ReceiptInput>) => Promise<boolean>
+  deleteReceipt: (id: string) => Promise<boolean>
+  /** included=false 면 대상자에서 뺀다 */
+  setReceiptShare: (receiptId: string, participantId: string, included: boolean, status: ShareStatus) => Promise<boolean>
 }
 
 /** 화면은 이벤트 로딩이 끝난 뒤에만 렌더링되므로 non-null */
@@ -159,6 +168,14 @@ export const useStore = create<State & Actions>()((set, get) => {
     return t
   }
 
+  /** 참가자·운영자 토큰 중 prefer 쪽을 먼저 */
+  const anyToken = (prefer: 'user' | 'admin') => {
+    const { userToken, adminToken } = get()
+    const t = prefer === 'user' ? (userToken ?? adminToken) : (adminToken ?? userToken)
+    if (!t) throw new ApiError('invalid_session')
+    return t
+  }
+
   const subscribe = () => {
     if (!supabase || channel) return
     const id = eventId()
@@ -213,6 +230,7 @@ export const useStore = create<State & Actions>()((set, get) => {
     voteProgress: 0,
     awardTallies: [],
     bankAccount: null,
+    receipts: [],
     missions: DEFAULT_MISSIONS,
     awards: DEFAULT_AWARDS,
     userToken: localStorage.getItem(tokenKey('user')),
@@ -252,15 +270,17 @@ export const useStore = create<State & Actions>()((set, get) => {
       const { event, userToken, adminToken } = get()
       if (!event) return
       const anyToken = userToken ?? adminToken
-      const [myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount] = await Promise.all([
+      const [myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount, receipts] = await Promise.all([
         userToken ? api.getMyMission(userToken) : Promise.resolve(null),
         userToken ? api.getMyVotes(userToken) : Promise.resolve({}),
         api.getVoteProgress(event.id),
         event.missionsRevealed ? api.getMissionResults(event.id) : Promise.resolve([]),
         event.awardsRevealed ? api.getAwardResults(event.id) : Promise.resolve([]),
         anyToken ? api.getBankAccount(anyToken) : Promise.resolve(null),
+        // 영수증 조회가 실패해도(예: 004 마이그레이션 전) 미션·투표 등 나머지는 그대로 불러온다
+        anyToken ? api.getReceipts(anyToken).catch(() => get().receipts) : Promise.resolve([]),
       ])
-      set({ myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount })
+      set({ myMissionId, myVotes, voteProgress, missionResults, awardTallies, bankAccount, receipts })
     },
 
     showToast: (toast) => set({ toast }),
@@ -311,6 +331,7 @@ export const useStore = create<State & Actions>()((set, get) => {
         myMissionId: null,
         myVotes: {},
         bankAccount: null,
+        receipts: [],
       })
     },
 
@@ -395,5 +416,29 @@ export const useStore = create<State & Actions>()((set, get) => {
       ),
     setMissionSuccess: (participantId, success) =>
       guard(() => api.admin.setMissionSuccess(adminToken(), participantId, success), get().refreshPrivate),
+    // 올릴 때는 참가자 토큰(올린 사람으로 기록), 고칠 때는 운영자 토큰이 있으면 우선(권한이 더 넓음)
+    addReceipt: (r) => guard(() => api.addReceipt(anyToken('user'), r), get().refreshPrivate),
+    updateReceipt: (id, patch) => guard(() => api.updateReceipt(anyToken('admin'), id, patch), get().refreshPrivate),
+    deleteReceipt: (id) => guard(() => api.deleteReceipt(anyToken('admin'), id), get().refreshPrivate),
+    setReceiptShare: async (receiptId, participantId, included, status) => {
+      const prev = get().receipts
+      // 낙관적 업데이트: 누르자마자 표시 (참가자 순서 유지)
+      const order = get().participants.map((p) => p.id)
+      set({
+        receipts: prev.map((r) => {
+          if (r.id !== receiptId) return r
+          const rest = r.shares.filter((x) => x.participantId !== participantId)
+          const shares = included ? [...rest, { participantId, status }] : rest
+          shares.sort((a, b) => order.indexOf(a.participantId) - order.indexOf(b.participantId))
+          return { ...r, shares }
+        }),
+      })
+      const ok = await guard(
+        () => api.setReceiptShare(anyToken('admin'), receiptId, participantId, included, status),
+        get().refreshPrivate,
+      )
+      if (!ok) set({ receipts: prev })
+      return ok
+    },
   }
 })
