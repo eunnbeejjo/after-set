@@ -23,7 +23,9 @@ create index if not exists receipts_event_idx on private.receipts (event_id);
 alter table private.receipts enable row level security;
 
 -- 목록 (이미지 제외). 입장한 사람 누구나 — 입금 전에도 보고 믿고 낼 수 있게
-create or replace function public.get_receipts(p_token uuid)
+-- 뒤 마이그레이션(005~)에서 반환 컬럼이 늘어나므로, 재실행돼도 안 터지게 먼저 지운다
+drop function if exists public.get_receipts(uuid);
+create function public.get_receipts(p_token uuid)
 returns table (id uuid, title text, amount int, paid_on date, memo text, has_image boolean, updated_at timestamptz)
 language plpgsql stable security definer set search_path = ''
 as $$
