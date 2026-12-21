@@ -1209,3 +1209,26 @@ begin
   end if;
   perform private.bump(s.event_id);
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 방문 횟수 · migrations/008_visits.sql 과 같은 내용
+-- ---------------------------------------------------------------------
+alter table public.participants
+  add column if not exists visits int not null default 0,
+  add column if not exists last_visit_at timestamptz;
+
+create or replace function public.touch_visit(p_token uuid)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  s private.sessions := private.require_session(p_token);
+begin
+  if s.participant_id is null then
+    return;
+  end if;
+  update public.participants
+    set visits = visits + 1, last_visit_at = now()
+  where id = s.participant_id
+    and (last_visit_at is null or last_visit_at < now() - interval '30 minutes');
+end $$;

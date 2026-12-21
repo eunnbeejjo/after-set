@@ -203,6 +203,8 @@ export const checkSession = (token: string) =>
     p_token: token,
   })
 export const logout = (token: string) => rpc<void>('logout', { p_token: token })
+/** 참가자의 방문 1회 기록 (30분 쓰로틀은 서버에서) */
+export const touchVisit = (token: string) => rpc<void>('touch_visit', { p_token: token })
 
 // ---------- 비밀 데이터 ----------
 export const getMyMission = (token: string) => rpc<string | null>('get_my_mission', { p_token: token })

@@ -250,6 +250,9 @@ export const useStore = create<State & Actions>()((set, get) => {
         await get().refreshAll()
         set({ status: 'ready' })
         subscribe()
+        // 참가자로 입장해 있으면 이번 방문을 기록한다 (DB 에서만 조회. 실패해도 무시, 008 전이면 조용히 패스)
+        const t = get().userToken
+        if (t) void api.touchVisit(t).catch(() => {})
       } catch (e) {
         set({ status: 'error', loadError: e instanceof Error ? e.message : String(e) })
       }
